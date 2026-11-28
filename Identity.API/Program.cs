@@ -288,10 +288,9 @@ builder.Host.ConfigureContainer<ContainerBuilder>(cBuilder =>
 builder.Services.AddTrustedForwardedHeaders(builder.Configuration);
 var tlsCert = builder.Configuration["TLS:Cert"];
 var useTls = !string.IsNullOrWhiteSpace(tlsCert);
-if (!useTls)
-{
-  Console.WriteLine("No 'TLS:Cert' configured. Listening on http, TLS has to be terminated by the reverse proxy.");
-}
+Console.WriteLine(useTls
+  ? "'TLS:Cert' configured. Listening on https."
+  : "No 'TLS:Cert' configured. Listening on http, TLS has to be terminated by the reverse proxy.");
 builder.WebHost.ConfigureKestrel(options =>
 {
   options.ListenAnyIP(5051, listenOptions =>

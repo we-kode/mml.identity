@@ -29,9 +29,16 @@ namespace Identity.HostedServices
     /// </summary>
     public const int BatchSize = 50;
 
+    /// <summary>
+    /// Duration after which messages that cannot be dispatched are removed.
+    /// </summary>
+    public static readonly TimeSpan UndispatchableRetention = TimeSpan.FromDays(30);
+
     private const int MaxErrorLength = 2000;
 
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
+
+    private static readonly TimeSpan CleanupInterval = TimeSpan.FromHours(1);
 
     private static readonly Dictionary<string, Type> AllowedTypes = new[]
     {
@@ -44,11 +51,24 @@ namespace Identity.HostedServices
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+      var nextCleanup = DateTime.MinValue;
+      var failing = false;
       while (!stoppingToken.IsCancellationRequested)
       {
         try
         {
+          if (DateTime.UtcNow >= nextCleanup)
+          {
+            await RemoveExpiredUndispatchable(contextFactory, DateTime.UtcNow - UndispatchableRetention, stoppingToken).ConfigureAwait(false);
+            nextCleanup = DateTime.UtcNow + CleanupInterval;
+          }
+
           await Dispatch(contextFactory, bus, logger, stoppingToken).ConfigureAwait(false);
+          if (failing)
+          {
+            failing = false;
+            logger.LogInformation("Dispatching outbox messages recovered.");
+          }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -56,7 +76,11 @@ namespace Identity.HostedServices
         }
         catch (Exception ex)
         {
-          logger.LogWarning("Dispatching outbox messages failed: {Error}", ex.GetBaseException().Message);
+          if (!failing)
+          {
+            failing = true;
+            logger.LogWarning("Dispatching outbox messages failed, retrying until it succeeds: {Error}", ex.GetBaseException().Message);
+          }
         }
 
         try
@@ -109,19 +133,45 @@ namespace Identity.HostedServices
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-          logger.LogWarning("Publishing outbox message {Id} failed: {Error}", message.Id, ex.GetBaseException().Message);
+          if (message.Attempts == 0)
+          {
+            logger.LogWarning("Publishing outbox message {Id} failed, retrying until it succeeds: {Error}", message.Id, ex.GetBaseException().Message);
+          }
           message.Attempts++;
           message.LastError = ex.Message.Length > MaxErrorLength ? ex.Message[..MaxErrorLength] : ex.Message;
           await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
           break;
         }
 
+        if (message.Attempts > 0)
+        {
+          logger.LogInformation("Outbox message {Id} published after {Attempts} failed attempts.", message.Id, message.Attempts);
+        }
         context.OutboxMessages.Remove(message);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         published++;
       }
 
       return published;
+    }
+
+    /// <summary>
+    /// Removes messages that cannot be dispatched and were queued before the given point in time.
+    /// </summary>
+    /// <param name="contextFactory">Factory creating the database context.</param>
+    /// <param name="queuedBefore">UTC point in time before which undispatchable messages are removed.</param>
+    /// <param name="cancellationToken">Token to cancel the cleanup.</param>
+    /// <returns>The number of removed messages.</returns>
+    public static async Task<int> RemoveExpiredUndispatchable(Func<ApplicationDBContext> contextFactory, DateTime queuedBefore, CancellationToken cancellationToken = default)
+    {
+      using var context = contextFactory();
+      var expired = await context.OutboxMessages
+        .Where(message => message.Attempts == UndispatchableMarker && message.CreatedAt < queuedBefore)
+        .ToListAsync(cancellationToken)
+        .ConfigureAwait(false);
+      context.OutboxMessages.RemoveRange(expired);
+      await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+      return expired.Count;
     }
 
     private static object? Deserialize(OutboxMessage message)

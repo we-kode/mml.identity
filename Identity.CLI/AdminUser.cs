@@ -25,7 +25,7 @@ namespace Identity.CLI
 
       if (await identiytRepository.UserExists(userName).ConfigureAwait(false))
       {
-        Console.WriteLine("User already exists. Start again.", ConsoleColor.Red);
+        WriteError("User already exists. Start again.");
         return false;
       }
 
@@ -41,7 +41,7 @@ namespace Identity.CLI
 
       if (password.Length < 12)
       {
-        Console.WriteLine("Password must contain at least 12 characters.", ConsoleColor.Red);
+        WriteError("Password must contain at least 12 characters.");
         return false;
       }
 
@@ -57,7 +57,7 @@ namespace Identity.CLI
 
       if (password != password2)
       {
-        Console.WriteLine("Passwords do not match.", ConsoleColor.Red);
+        WriteError("Passwords do not match.");
         return false;
       }
 
@@ -81,6 +81,13 @@ namespace Identity.CLI
       var clientId = await clientRepository.CreateAdminApp().ConfigureAwait(false);
       Console.WriteLine("Admin app created. Please copy id into the client application.");
       Console.WriteLine(clientId);
+    }
+
+    private static void WriteError(string message)
+    {
+      Console.ForegroundColor = ConsoleColor.Red;
+      Console.WriteLine(message);
+      Console.ResetColor();
     }
   }
 }

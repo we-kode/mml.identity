@@ -1,6 +1,5 @@
 ﻿using Identity.Application.Contracts;
 using System;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace Identity.CLI

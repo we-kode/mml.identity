@@ -90,6 +90,22 @@ public class OutboxDispatcherTests
     Assert.NotNull(skipped.LastError);
   }
 
+  [Fact]
+  public async Task RemoveExpiredUndispatchable_RemovesOnlyExpiredMarkedMessages()
+  {
+    var now = DateTime.UtcNow;
+    Queue(
+      new OutboxMessage { Type = "expired", Payload = "{}", CreatedAt = now.AddDays(-31), Attempts = OutboxDispatcher.UndispatchableMarker },
+      new OutboxMessage { Type = "recent", Payload = "{}", CreatedAt = now.AddDays(-1), Attempts = OutboxDispatcher.UndispatchableMarker },
+      new OutboxMessage { Type = "pending", Payload = "{}", CreatedAt = now.AddDays(-31), Attempts = 5 });
+
+    var removed = await OutboxDispatcher.RemoveExpiredUndispatchable(() => new ApplicationDBContext(options), now - OutboxDispatcher.UndispatchableRetention, TestContext.Current.CancellationToken);
+
+    Assert.Equal(1, removed);
+    using var context = new ApplicationDBContext(options);
+    Assert.Equal(["pending", "recent"], context.OutboxMessages.Select(m => m.Type).OrderBy(t => t).ToArray());
+  }
+
   private void Queue(params OutboxMessage[] messages)
   {
     using var context = new ApplicationDBContext(options);
