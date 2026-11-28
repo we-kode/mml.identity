@@ -10,6 +10,7 @@ using Identity.DBContext.Models;
 using Identity.Extensions;
 using Identity.Filters;
 using Identity.Handlers;
+using Identity.HostedServices;
 using Identity.Infrastructure;
 using Identity.Middleware;
 using Identity.Sockets;
@@ -20,6 +21,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
@@ -29,6 +31,7 @@ using Rebus.Transport.InMem;
 using ScottBrady91.AspNetCore.Identity;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using System;
+using System.Threading.Tasks;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using static OpenIddict.Server.OpenIddictServerEvents;
 
@@ -123,6 +126,7 @@ else
     config.Transport(t => t.UseInMemoryTransport(inMemNetwork, "identity-test-queue"))
   );
 }
+builder.Services.AddHostedService<OutboxDispatcher>();
 #endregion
 
 #region localizations
@@ -136,7 +140,7 @@ builder.Services.AddMvc().AddDataAnnotationsLocalization(options =>
 #region dbContext
 builder.Services.AddDbContext<ApplicationDBContext>(options =>
 {
-  options.UseNpgsql(builder.Configuration.GetConnectionString("IdentityConnection"));
+  options.UseNpgsql(builder.Configuration.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
   options.UseOpenIddict<OpenIddictClientApplication, OpenIddictClientAuthorization, OpenIddictClientScope, OpenIddictClientToken, string>();
 });
 builder.Services.AddIdentity<IdentityUser<long>, IdentityRole<long>>(options =>
@@ -224,7 +228,8 @@ builder.Services.AddOpenIddict()
       {
         options.AddEphemeralSigningKey();
         options.AddEphemeralEncryptionKey();
-      } else
+      }
+      else
       {
         options.AddSigningCertificate(CertificateHelper.Load(KeyType.Signing));
         options.AddEncryptionCertificate(CertificateHelper.Load(KeyType.Encryption));
@@ -268,7 +273,7 @@ builder.Host.ConfigureContainer<ContainerBuilder>(cBuilder =>
     ApplicationDBContext factory()
     {
       var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
-      optionsBuilder.UseNpgsql(builder.Configuration.GetConnectionString("IdentityConnection"));
+      optionsBuilder.UseNpgsql(builder.Configuration.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
       optionsBuilder.UseOpenIddict<OpenIddictClientApplication, OpenIddictClientAuthorization, OpenIddictClientScope, OpenIddictClientToken, string>();
 
       return new ApplicationDBContext(optionsBuilder.Options);
@@ -283,10 +288,9 @@ builder.Host.ConfigureContainer<ContainerBuilder>(cBuilder =>
 builder.Services.AddTrustedForwardedHeaders(builder.Configuration);
 var tlsCert = builder.Configuration["TLS:Cert"];
 var useTls = !string.IsNullOrWhiteSpace(tlsCert);
-if (!useTls)
-{
-  Console.WriteLine("No 'TLS:Cert' configured. Listening on http, TLS has to be terminated by the reverse proxy.");
-}
+Console.WriteLine(useTls
+  ? "'TLS:Cert' configured. Listening on https."
+  : "No 'TLS:Cert' configured. Listening on http, TLS has to be terminated by the reverse proxy.");
 builder.WebHost.ConfigureKestrel(options =>
 {
   options.ListenAnyIP(5051, listenOptions =>
@@ -302,21 +306,79 @@ builder.WebHost.ConfigureKestrel(options =>
 var app = builder.Build();
 
 #region db migrations
-using var serviceScope = app.Services.CreateScope();
-var db = serviceScope.ServiceProvider.GetRequiredService<ApplicationDBContext>().Database;
-if (db.IsRelational())
+// Wait for the database on start, since it may not be ready yet when the service starts.
+var startupDeadline = DateTime.UtcNow.AddSeconds(60);
+var startupDelay = TimeSpan.FromSeconds(1);
+while (true)
 {
-  db.Migrate();
+  try
+  {
+    await InitializeDatabase();
+    break;
+  }
+  catch (Exception ex) when (TransientFailureHandler.IsTransient(ex) && DateTime.UtcNow + startupDelay < startupDeadline)
+  {
+    app.Logger.LogWarning("Database is not available yet, retrying in {Delay} s: {Error}", startupDelay.TotalSeconds, ex.GetBaseException().Message);
+    await Task.Delay(startupDelay);
+    startupDelay = TimeSpan.FromSeconds(Math.Min(startupDelay.TotalSeconds * 2, 10));
+  }
 }
-var roleManager = serviceScope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<long>>>();
-if (!roleManager.RoleExistsAsync(Identity.Application.IdentityConstants.Roles.Admin).Result)
+
+async Task InitializeDatabase()
 {
-  roleManager.CreateAsync(new IdentityRole<long>(Identity.Application.IdentityConstants.Roles.Admin)).GetAwaiter().GetResult();
+  using var serviceScope = app.Services.CreateScope();
+  var db = serviceScope.ServiceProvider.GetRequiredService<ApplicationDBContext>().Database;
+  if (db.IsRelational())
+  {
+    await db.MigrateAsync();
+  }
+  var roleManager = serviceScope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<long>>>();
+  if (!await roleManager.RoleExistsAsync(Identity.Application.IdentityConstants.Roles.Admin))
+  {
+    await roleManager.CreateAsync(new IdentityRole<long>(Identity.Application.IdentityConstants.Roles.Admin));
+  }
+
+  // Create api clients if not exist
+  var scopeManager = serviceScope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();
+  if (await scopeManager.FindByNameAsync(Identity.Application.IdentityConstants.Scopes.IdentityInternal) is null)
+  {
+    await scopeManager.CreateAsync(new OpenIddictScopeDescriptor
+    {
+      Name = Identity.Application.IdentityConstants.Scopes.IdentityInternal,
+      Resources =
+      {
+           $"{Identity.Application.IdentityConstants.Scopes.IdentityService}/{instance?.ToLower()}"
+      }
+    });
+  }
+
+  var manager = serviceScope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+  var apiClientsSection = app.Configuration.GetSection("ApiClients");
+  foreach (IConfigurationSection apiClient in apiClientsSection.GetChildren())
+  {
+    var id = apiClient.GetValue<string>("ClientId");
+    var secret = apiClient.GetValue<string>("ClientSecret");
+    if (await manager.FindByClientIdAsync(id!) is null)
+    {
+      await manager.CreateAsync(new OpenIddictApplicationDescriptor
+      {
+        ClientId = id,
+        ClientSecret = secret,
+        Permissions =
+        {
+          Permissions.Endpoints.Token,
+          Permissions.GrantTypes.ClientCredentials,
+          Permissions.Prefixes.Scope + Identity.Application.IdentityConstants.Scopes.IdentityInternal,
+        }
+      });
+    }
+  }
 }
 #endregion
 
 #region middleware configuration
 app.UseForwardedHeaders();
+app.UseTransientFailureHandling();
 app.UseApiKeyValidation();
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -350,43 +412,6 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<RegisterClientHub>("/hub/client");
 #endregion
-
-// Create api clients if not exist
-using var scope = app.Services.CreateScope();
-var scopeManager = scope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();
-if (await scopeManager.FindByNameAsync(Identity.Application.IdentityConstants.Scopes.IdentityInternal) is null)
-{
-  await scopeManager.CreateAsync(new OpenIddictScopeDescriptor
-  {
-    Name = Identity.Application.IdentityConstants.Scopes.IdentityInternal,
-    Resources =
-    {
-         $"{Identity.Application.IdentityConstants.Scopes.IdentityService}/{instance?.ToLower()}"
-    }
-  });
-}
-
-var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
-var apiClientsSection = app.Configuration.GetSection("ApiClients");
-foreach (IConfigurationSection apiClient in apiClientsSection.GetChildren())
-{
-  var id = apiClient.GetValue<string>("ClientId");
-  var secret = apiClient.GetValue<string>("ClientSecret");
-  if (await manager.FindByClientIdAsync(id!) is null)
-  {
-    await manager.CreateAsync(new OpenIddictApplicationDescriptor
-    {
-      ClientId = id,
-      ClientSecret = secret,
-      Permissions =
-      {
-        Permissions.Endpoints.Token,
-        Permissions.GrantTypes.ClientCredentials,
-        Permissions.Prefixes.Scope + Identity.Application.IdentityConstants.Scopes.IdentityInternal,
-      }
-    });
-  }
-}
 
 app.Run();
 #pragma warning restore CA2208 // Instantiate argument exceptions correctly

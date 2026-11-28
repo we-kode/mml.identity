@@ -1,7 +1,6 @@
 ﻿using Autofac;
 using Autofac.Extensions.DependencyInjection;
 using Identity.Application.Services;
-using Identity.Application.Utils;
 using Identity.DBContext;
 using Identity.Infrastructure;
 using Microsoft.AspNetCore.Identity;
@@ -11,12 +10,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenIddict.Abstractions;
-using Rebus.Config;
 using ScottBrady91.AspNetCore.Identity;
 using System;
 using System.Threading.Tasks;
 
-#pragma warning disable CA2208 // Instantiate argument exceptions correctly
 namespace Identity.CLI
 {
   public class Program
@@ -39,7 +36,7 @@ namespace Identity.CLI
             services.AddHostedService<ConsoleHostedService>();
             services.AddDbContext<ApplicationDBContext>(options =>
             {
-              options.UseNpgsql(config.GetConnectionString("IdentityConnection"));
+              options.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
             });
             services.AddIdentity<IdentityUser<long>, IdentityRole<long>>(options =>
             {
@@ -54,18 +51,6 @@ namespace Identity.CLI
             })
                 .AddEntityFrameworkStores<ApplicationDBContext>()
                 .AddDefaultTokenProviders();
-
-            // Configure Rebus with RabbitMQ transport
-            var mBusHost = config["MessageBus:Host"] ?? throw new ArgumentNullException("MessageBus:Host");
-            var mBusVirtualHost = config["MessageBus:VirtualHost"];
-            var mBusUser = config["MessageBus:User"] ?? throw new ArgumentNullException("MessageBus:User");
-            var mBusPassword = config["MessageBus:Password"] ?? throw new ArgumentNullException("MessageBus:Password");
-
-            var mBusConnection = MessageBusConnection.Create(mBusHost, mBusUser, mBusPassword, mBusVirtualHost);
-
-            services.AddRebus(configure =>
-                configure.Transport(t => t.UseRabbitMq(mBusConnection, "identity-queue"))
-            );
           })
           .ConfigureContainer<ContainerBuilder>((context, cBuilder) =>
           {
@@ -79,7 +64,7 @@ namespace Identity.CLI
             ApplicationDBContext factory()
             {
               var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
-              optionsBuilder.UseNpgsql(config.GetConnectionString("IdentityConnection"));
+              optionsBuilder.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
               return new ApplicationDBContext(optionsBuilder.Options);
             }
 
@@ -92,4 +77,3 @@ namespace Identity.CLI
     }
   }
 }
-#pragma warning restore CA2208 // Instantiate argument exceptions correctly

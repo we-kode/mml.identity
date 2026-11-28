@@ -7,14 +7,13 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using DbGroup = Identity.DBContext.Models.Group;
-using Rebus.Bus;
+using OutboxMessage = Identity.DBContext.Models.OutboxMessage;
 using Messages.Events;
 
 namespace Identity.Infrastructure
 {
   public class SqlGroupRepository(
-    Func<ApplicationDBContext> contextFactory,
-    IBus publishEndpoint
+    Func<ApplicationDBContext> contextFactory
     ) : IGroupRepository
   {
     public async Task<Group> CreateNewGroup(string name, bool isDefault)
@@ -29,14 +28,8 @@ namespace Identity.Infrastructure
       };
 
       await context.Groups.AddAsync(group).ConfigureAwait(false);
+      context.OutboxMessages.Add(OutboxMessage.Create(new GroupCreated(groupId, name, isDefault)));
       await context.SaveChangesAsync().ConfigureAwait(false);
-
-      await publishEndpoint.Publish(new GroupCreated(
-        groupId,
-        name,
-        isDefault
-      ))
-      .ConfigureAwait(false);
 
       return new(group.Id, group.Name, group.IsDefault);
     }
@@ -55,11 +48,8 @@ namespace Identity.Infrastructure
       }
 
       context.Groups.Remove(group);
+      context.OutboxMessages.Add(OutboxMessage.Create(new GroupDeleted(groupId)));
       await context.SaveChangesAsync().ConfigureAwait(false);
-
-      await publishEndpoint.Publish(new GroupDeleted(
-        groupId
-      )).ConfigureAwait(false);
     }
 
     public async Task<Group> GetGroup(Guid id)
@@ -122,10 +112,9 @@ namespace Identity.Infrastructure
         .ConfigureAwait(false);
       groupToBeUpdated.Name = group.Name;
       groupToBeUpdated.IsDefault = group.IsDefault;
+      context.OutboxMessages.Add(OutboxMessage.Create(new GroupUpdated(group.Id, group.Name, group.IsDefault)));
 
       await context.SaveChangesAsync().ConfigureAwait(false);
-
-      await publishEndpoint.Publish(new GroupUpdated(group.Id, group.Name, group.IsDefault)).ConfigureAwait(false);
     }
   }
 }
