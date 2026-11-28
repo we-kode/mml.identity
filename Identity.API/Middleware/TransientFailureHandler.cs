@@ -28,7 +28,7 @@ namespace Identity.Middleware
       }
       catch (Exception ex) when (IsTransient(ex) && !context.Response.HasStarted)
       {
-        logger.LogWarning("Request {Method} {Path} failed due to an unavailable infrastructure service: {Error}", context.Request.Method, context.Request.Path, ex.GetBaseException().Message);
+        logger.LogWarning("Request failed, because a service is temporarily unavailable: {Error}", ex.GetBaseException().Message);
         context.Response.Clear();
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         context.Response.Headers.RetryAfter = RetryAfterSeconds.ToString();
