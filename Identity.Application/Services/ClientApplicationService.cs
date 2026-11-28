@@ -3,7 +3,6 @@ using Identity.Application.Models;
 using PasswordGenerator;
 using System;
 using System.Threading.Tasks;
-using System.Transactions;
 
 namespace Identity.Application.Services
 {
@@ -20,7 +19,6 @@ namespace Identity.Application.Services
     /// <returns><see cref="ApplicationClient"/></returns>
     public async Task<ApplicationClient?> CreateClient(string b64PublicKey, string displayName, string deviceIdentifier)
     {
-      using var scope = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
       var secret = new Password(secretLength).Next();
       var client = new ApplicationClient(Guid.NewGuid().ToString(), secret);
       if (repository.ClientExists(client.ClientId))
@@ -28,7 +26,6 @@ namespace Identity.Application.Services
         return null;
       }
       await repository.CreateClient(client.ClientId, client.ClientSecret, b64PublicKey, displayName, deviceIdentifier).ConfigureAwait(false);
-      scope.Complete();
       return client;
     }
   }

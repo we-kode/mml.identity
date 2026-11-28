@@ -5,7 +5,6 @@ using Identity.DBContext;
 using Identity.DBContext.Models;
 using Messages.Events;
 using Microsoft.EntityFrameworkCore;
-using Rebus.Bus;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,8 +17,7 @@ namespace Identity.Infrastructure
 {
   public class SqlClientRepository(
     Func<ApplicationDBContext> contextFactory,
-    IGroupRepository groupRepository,
-    IBus eventBus
+    IGroupRepository groupRepository
     ) : IClientRepository
   {
     public Clients ListClients(TagFilter tagFilter, string? filter, int skip, int take)
@@ -74,8 +72,8 @@ namespace Identity.Infrastructure
       context.Tokens.RemoveRange(context.Tokens.Where(token => token.Application == client));
       context.Authorizations.RemoveRange(context.Authorizations.Where(authorization => authorization.Application == client));
       context.Applications.Remove(client);
-      context.SaveChanges();
-      await eventBus.Publish(new ClientStateUpdated(id));
+      context.OutboxMessages.Add(OutboxMessage.Create(new ClientStateUpdated(id)));
+      await context.SaveChangesAsync().ConfigureAwait(false);
     }
 
     public async Task Update(Client client)
@@ -114,8 +112,8 @@ namespace Identity.Infrastructure
         clientToBeUpdated.Groups.Remove(deletedGroup);
       }
 
-      context.SaveChanges();
-      await eventBus.Publish(new ClientStateUpdated(client.ClientId));
+      context.OutboxMessages.Add(OutboxMessage.Create(new ClientStateUpdated(client.ClientId)));
+      await context.SaveChangesAsync().ConfigureAwait(false);
     }
 
     public string? GetPublicKey(string clientId)
@@ -150,8 +148,8 @@ namespace Identity.Infrastructure
       };
 
       context.Applications.Add(client);
+      context.OutboxMessages.Add(OutboxMessage.Create(new ClientStateUpdated(client.ClientId)));
       await context.SaveChangesAsync().ConfigureAwait(false);
-      await eventBus.Publish(new ClientStateUpdated(client.ClientId));
     }
 
     public bool AdminAppExists()

@@ -4,8 +4,11 @@ using Identity.DBContext.Models;
 using Identity.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Moq;
-using Rebus.Bus;
+using Messages.Events;
 using System;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
 using Xunit;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -34,15 +37,51 @@ public class SqlClientRepositoryTests
     Assert.False(repository.IsApiClient("unknown", Secret));
   }
 
-  private static SqlClientRepository CreateRepository(string storedHash)
+  [Fact]
+  public async Task DeleteClient_QueuesClientStateUpdatedInOutbox()
   {
-    var options = new DbContextOptionsBuilder<ApplicationDBContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+    var options = CreateOptions();
+    var repository = CreateRepository("hash", options);
+
+    await repository.DeleteClient("media");
+
+    using var context = new ApplicationDBContext(options);
+    Assert.Empty(context.Applications);
+    AssertQueued(context, "media");
+  }
+
+  [Fact]
+  public async Task CreateClient_QueuesClientStateUpdatedInOutbox()
+  {
+    var options = CreateOptions();
+    var repository = CreateRepository("hash", options);
+
+    await repository.CreateClient("new-client", "secret", "key", "device", "identifier");
+
+    using var context = new ApplicationDBContext(options);
+    Assert.True(context.Applications.Any(app => app.ClientId == "new-client"));
+    AssertQueued(context, "new-client");
+  }
+
+  private static void AssertQueued(ApplicationDBContext context, string clientId)
+  {
+    var message = Assert.Single(context.OutboxMessages);
+    Assert.Equal(typeof(ClientStateUpdated).FullName, message.Type);
+    Assert.Equal(clientId, JsonSerializer.Deserialize<ClientStateUpdated>(message.Payload)!.ClientId);
+  }
+
+  private static DbContextOptions<ApplicationDBContext> CreateOptions() =>
+    new DbContextOptionsBuilder<ApplicationDBContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+
+  private static SqlClientRepository CreateRepository(string storedHash, DbContextOptions<ApplicationDBContext>? options = null)
+  {
+    options ??= CreateOptions();
     using (var context = new ApplicationDBContext(options))
     {
       context.Applications.Add(new OpenIddictClientApplication { Id = "1", ClientId = "media", ClientSecret = storedHash, ClientType = ClientTypes.Confidential });
       context.SaveChanges();
     }
 
-    return new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), Mock.Of<IBus>());
+    return new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>());
   }
 }

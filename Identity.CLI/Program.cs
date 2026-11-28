@@ -39,7 +39,7 @@ namespace Identity.CLI
             services.AddHostedService<ConsoleHostedService>();
             services.AddDbContext<ApplicationDBContext>(options =>
             {
-              options.UseNpgsql(config.GetConnectionString("IdentityConnection"));
+              options.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
             });
             services.AddIdentity<IdentityUser<long>, IdentityRole<long>>(options =>
             {
@@ -79,7 +79,7 @@ namespace Identity.CLI
             ApplicationDBContext factory()
             {
               var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
-              optionsBuilder.UseNpgsql(config.GetConnectionString("IdentityConnection"));
+              optionsBuilder.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
               return new ApplicationDBContext(optionsBuilder.Options);
             }
 
