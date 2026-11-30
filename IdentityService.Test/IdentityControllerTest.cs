@@ -1,4 +1,4 @@
-﻿using Identity.Application.Models;
+using Identity.Application.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
