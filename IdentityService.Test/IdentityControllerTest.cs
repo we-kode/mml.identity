@@ -221,24 +221,110 @@ namespace IdentityService.Test
       Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
     }
 
-    private async Task Authorize()
+    [Fact]
+    public async Task Test_Logout_Ends_Only_Current_Session()
     {
-      // send auth request
+      var (_, otherRefreshToken) = await Login(TestApplication.UserName, TestApplication.Password, "Other device");
+
+      var result = await client.PostAsync("/api/v1.0/identity/connect/logout", new FormUrlEncodedContent([]), TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+
+      Assert.False((await Refresh(refreshToken)).IsSuccessStatusCode);
+      Assert.True((await Refresh(otherRefreshToken)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task Test_Sessions_List_And_End()
+    {
+      var (_, otherRefreshToken) = await Login(TestApplication.UserName, TestApplication.Password, "Other device");
+
+      var sessions = await ListSessions();
+      Assert.Equal(2, sessions.Count);
+      Assert.Single(sessions, session => session.IsCurrent);
+      var other = Assert.Single(sessions, session => !session.IsCurrent);
+      Assert.Equal("Other device", other.DeviceInfo);
+
+      var result = await client.DeleteAsync($"/api/v1.0/identity/user/sessions/{other.Id}", TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+      Assert.False((await Refresh(otherRefreshToken)).IsSuccessStatusCode);
+      Assert.Single(await ListSessions(), session => session.IsCurrent);
+
+      result = await client.DeleteAsync("/api/v1.0/identity/user/sessions/unknown", TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+    }
+
+    [Fact]
+    public async Task Test_Sessions_Of_Other_User_Cannot_Be_Ended()
+    {
+      var content = new StringContent("{\"name\": \"test@other.test\",\"password\": \"123456789012\"}", Encoding.UTF8, "application/json");
+      (await client.PostAsync("/api/v1.0/identity/user/create", content, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+      var (otherAccessToken, _) = await Login("test@other.test", "123456789012", "Other user");
+      var ownSession = Assert.Single(await ListSessions());
+
+      var request = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1.0/identity/user/sessions/{ownSession.Id}");
+      request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", otherAccessToken);
+      var result = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+      Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+      Assert.Equal(ownSession.Id, Assert.Single(await ListSessions()).Id);
+      Assert.True((await Refresh(refreshToken)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task Test_Sessions_Revoke_All()
+    {
+      var (_, otherRefreshToken) = await Login(TestApplication.UserName, TestApplication.Password, "Other device");
+
+      var result = await client.PostAsync("/api/v1.0/identity/user/sessions/revokeAll", null, TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+
+      Assert.False((await Refresh(refreshToken)).IsSuccessStatusCode);
+      Assert.False((await Refresh(otherRefreshToken)).IsSuccessStatusCode);
+    }
+
+    private async Task<List<Session>> ListSessions()
+    {
+      var result = await client.GetAsync("/api/v1.0/identity/user/sessions", TestContext.Current.CancellationToken);
+      result.EnsureSuccessStatusCode();
+      return JsonConvert.DeserializeObject<List<Session>>(await result.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    private async Task<HttpResponseMessage> Refresh(string token)
+    {
+      var payload = new List<KeyValuePair<string, string>>
+      {
+        new("grant_type", "refresh_token"),
+        new("client_id", "testClient"),
+        new("refresh_token", token)
+      };
+      return await client.PostAsync("/api/v1.0/identity/connect/token", new FormUrlEncodedContent(payload), TestContext.Current.CancellationToken);
+    }
+
+    private async Task<(string AccessToken, string RefreshToken)> Login(string userName, string password, string? deviceInfo = null)
+    {
       var payload = new List<KeyValuePair<string, string>>
       {
         new("grant_type", "password"),
         new("client_id", "testClient"),
         new("scope", "offline_access"),
-        new("username", TestApplication.UserName),
-        new("password", TestApplication.Password)
+        new("username", userName),
+        new("password", password)
       };
+      if (deviceInfo != null)
+      {
+        payload.Add(new("device_info", deviceInfo));
+      }
 
-      // set tokens
       var result = await client.PostAsync("/api/v1.0/identity/connect/token", new FormUrlEncodedContent(payload), TestContext.Current.CancellationToken);
       Assert.True(result.IsSuccessStatusCode);
       dynamic token = JObject.Parse(await result.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-      refreshToken = token.refresh_token;
-      string accessToken = token.access_token;
+      return ((string)token.access_token, (string)token.refresh_token);
+    }
+
+    private async Task Authorize()
+    {
+      var (accessToken, refresh) = await Login(TestApplication.UserName, TestApplication.Password);
+      refreshToken = refresh;
       client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
     }
   }
