@@ -183,5 +183,57 @@ namespace Identity.Controllers
       }
       return Ok();
     }
+
+    /// <summary>
+    /// Loads the active login sessions of the current user.
+    /// </summary>
+    /// <returns>List of <see cref="Session"/>, the most recently used first.</returns>
+    /// <response code="404">If the current user is unknown.</response>
+    [HttpGet("sessions")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IList<Session>>> Sessions()
+    {
+      if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+      {
+        return NotFound();
+      }
+
+      return Ok(await service.ListSessions(id, HttpContext.User.GetAuthorizationId()).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Ends one login session of the current user.
+    /// </summary>
+    /// <param name="sessionId">Id of the session to be ended.</param>
+    /// <response code="404">If the session does not exist for the current user.</response>
+    [HttpDelete("sessions/{sessionId}")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteSession(string sessionId)
+    {
+      if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id)
+        || !await service.RevokeSession(id, sessionId).ConfigureAwait(false))
+      {
+        return NotFound();
+      }
+
+      return Ok();
+    }
+
+    /// <summary>
+    /// Ends all login sessions of the current user, including the current one.
+    /// </summary>
+    /// <response code="404">If the current user is unknown.</response>
+    [HttpPost("sessions/revokeAll")]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RevokeAllSessions()
+    {
+      if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+      {
+        return NotFound();
+      }
+
+      await service.RevokeTokens(id).ConfigureAwait(false);
+      return Ok();
+    }
   }
 }

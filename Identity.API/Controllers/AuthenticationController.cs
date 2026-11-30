@@ -76,6 +76,12 @@ namespace Identity.Controllers
           _ => [Destinations.AccessToken]
         });
 
+        var sessionId = await applicationService.CreateSession(claimsPrincipal, request.ClientId, (string?)request.GetParameter(ApplicationService.DeviceInfo)).ConfigureAwait(false);
+        if (sessionId != null)
+        {
+          claimsPrincipal.SetAuthorizationId(sessionId);
+        }
+
         return SignIn(claimsPrincipal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
       }
 
@@ -177,7 +183,7 @@ namespace Identity.Controllers
     }
 
     /// <summary>
-    /// Logs out the current user.
+    /// Logs out the current user by ending the session of the current request.
     /// </summary>
     /// <returns></returns>
     [HttpPost("logout")]
@@ -190,7 +196,15 @@ namespace Identity.Controllers
         return SignOut(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
       }
 
-      await applicationService.RevokeTokens(userId).ConfigureAwait(false);
+      var sessionId = HttpContext.User.GetAuthorizationId();
+      if (string.IsNullOrEmpty(sessionId))
+      {
+        await applicationService.RevokeTokens(userId).ConfigureAwait(false);
+      }
+      else
+      {
+        await applicationService.RevokeSession(userId, sessionId).ConfigureAwait(false);
+      }
 
       return SignOut(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
