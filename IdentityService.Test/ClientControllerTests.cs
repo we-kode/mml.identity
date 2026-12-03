@@ -56,6 +56,30 @@ namespace IdentityService.Test
     }
 
     [Fact]
+    public async Task Heartbeat_IsOnlyAcceptedFromClients()
+    {
+      var content = new StringContent("{\"listening\": true}", Encoding.UTF8, "application/json");
+      var result = await client.PostAsync("/api/v2.0/identity/client/heartbeat", content, TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+
+      var request = new HttpRequestMessage(HttpMethod.Post, "/api/v2.0/identity/client/heartbeat") { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+      using var anonymous = application.CreateClient();
+      result = await anonymous.SendAsync(request, TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+    }
+
+    [Fact]
+    public async Task StatusHub_IsReachableBelowTheClientHubPath()
+    {
+      var result = await client.PostAsync("/hub/client/status/negotiate?negotiateVersion=1", null, TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+
+      using var anonymous = application.CreateClient();
+      result = await anonymous.PostAsync("/hub/client/status/negotiate?negotiateVersion=1", null, TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+    }
+
+    [Fact]
     public async Task Test_ClientUpdate()
     {
       // update existing client

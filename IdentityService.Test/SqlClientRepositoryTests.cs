@@ -1,4 +1,5 @@
 ﻿using Identity.Application.Contracts;
+using Identity.Application.Services;
 using Identity.DBContext;
 using Identity.DBContext.Models;
 using Identity.Infrastructure;
@@ -63,6 +64,30 @@ public class SqlClientRepositoryTests
     AssertQueued(context, "new-client");
   }
 
+  [Fact]
+  public void ListClients_MarksAndFiltersOnlineClients()
+  {
+    var options = CreateOptions();
+    using (var context = new ApplicationDBContext(options))
+    {
+      context.Applications.AddRange(
+        new OpenIddictClientApplication { Id = "2", ClientId = "phone", DisplayName = "Phone", DeviceIdentifier = "phone", Permissions = "[]" },
+        new OpenIddictClientApplication { Id = "3", ClientId = "tablet", DisplayName = "Tablet", DeviceIdentifier = "tablet", Permissions = "[]" });
+      context.SaveChanges();
+    }
+
+    var online = new OnlineClients();
+    online.Seen("tablet", true, DateTime.UtcNow);
+    IClientRepository repository = new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), online);
+
+    var all = repository.ListClients(new TagFilter());
+    Assert.Equal([(false, false), (true, true)], all.Items.Select(c => (c.IsOnline, c.IsListening)));
+
+    var onlineOnly = repository.ListClients(new TagFilter { Online = true });
+    Assert.Equal("tablet", Assert.Single(onlineOnly.Items).ClientId);
+    Assert.Equal(1, onlineOnly.TotalCount);
+  }
+
   private static void AssertQueued(ApplicationDBContext context, string clientId)
   {
     var message = Assert.Single(context.OutboxMessages);
@@ -82,6 +107,6 @@ public class SqlClientRepositoryTests
       context.SaveChanges();
     }
 
-    return new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>());
+    return new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), new OnlineClients());
   }
 }

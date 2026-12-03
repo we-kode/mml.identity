@@ -127,6 +127,7 @@ else
   );
 }
 builder.Services.AddHostedService<OutboxDispatcher>();
+builder.Services.AddHostedService<ClientStatusNotifier>();
 #endregion
 
 #region localizations
@@ -259,6 +260,7 @@ builder.Host.ConfigureContainer<ContainerBuilder>(cBuilder =>
 {
   cBuilder.RegisterType<ApplicationService>();
   cBuilder.RegisterType<ClientApplicationService>();
+  cBuilder.RegisterType<OnlineClients>().SingleInstance();
   if (!builder.Environment.IsEnvironment("Test"))
   {
     cBuilder.RegisterType<BCryptPasswordHasher<IdentityUser<long>>>().AsImplementedInterfaces();
@@ -411,6 +413,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.MapHub<RegisterClientHub>("/hub/client");
+app.MapHub<ClientStatusHub>("/hub/client/status");
 #endregion
 
 app.Run();
