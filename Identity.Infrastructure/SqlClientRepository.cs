@@ -1,6 +1,7 @@
 ﻿using CryptoHelper;
 using Identity.Application.Contracts;
 using Identity.Application.Models;
+using Identity.Application.Services;
 using Identity.DBContext;
 using Identity.DBContext.Models;
 using Messages.Events;
@@ -17,7 +18,8 @@ namespace Identity.Infrastructure
 {
   public class SqlClientRepository(
     Func<ApplicationDBContext> contextFactory,
-    IGroupRepository groupRepository
+    IGroupRepository groupRepository,
+    OnlineClients onlineClients
     ) : IClientRepository
   {
     public Clients ListClients(TagFilter tagFilter, string? filter, int skip, int take)
@@ -45,6 +47,13 @@ namespace Identity.Infrastructure
         query = query.Where(c => c.LastTokenRefreshDate < oldestDate.AddYears(-1));
       }
 
+      var online = onlineClients.Online(DateTime.UtcNow);
+      if (tagFilter.Online)
+      {
+        var onlineIds = online.Keys.ToList();
+        query = query.Where(c => onlineIds.Contains(c.ClientId!));
+      }
+
       var count = query.Count();
       var clients = query
         .OrderBy(app => app.DisplayName)
@@ -52,6 +61,11 @@ namespace Identity.Infrastructure
         .Skip(skip)
         .Take(take)
         .ToList();
+      foreach (var client in clients)
+      {
+        client.IsOnline = online.TryGetValue(client.ClientId, out var listening);
+        client.IsListening = listening;
+      }
 
       return new Clients
       {

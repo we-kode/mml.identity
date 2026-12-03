@@ -6,22 +6,35 @@ namespace Identity.Application.Models
   /// <summary>
   /// Represents a client in the application
   /// </summary>
-  public class Client
+  /// <remarks>
+  /// Inits a client
+  /// </remarks>
+  /// <param name="clientId">The id of the client</param>
+  /// <param name="displayName">The display name of the client</param>
+  /// <param name="lastTokenRefreshDate">The last date and time the client requested a new token</param>
+  /// <param name="deviceIdentifier">An identification of the device the client belongs to, to differentiate between devices. E.g. the device name.</param>
+  /// <param name="groups">List of groups the client is assigned to.</param>
+  public class Client(
+    string clientId,
+    string displayName,
+    string deviceIdentifier,
+    ICollection<Group> groups
+    )
   {
     /// <summary>
     /// The id of the client
     /// </summary>
-    public string ClientId { get; }
+    public string ClientId { get; } = clientId;
 
     /// <summary>
     /// The display name of the client
     /// </summary>
-    public string DisplayName { get; }
+    public string DisplayName { get; } = displayName;
 
     /// <summary>
     /// An identification of the device the client belongs to, to differentiate between devices. E.g. the device name.
     /// </summary>
-    public string DeviceIdentifier { get; }
+    public string DeviceIdentifier { get; } = deviceIdentifier;
 
     /// <summary>
     /// The last date and time the client requested a new token.
@@ -31,27 +44,16 @@ namespace Identity.Application.Models
     /// <summary>
     /// List of groups the client is assigned to.
     /// </summary>
-    public ICollection<Group> Groups { get; set; }
+    public ICollection<Group> Groups { get; set; } = groups ?? [];
 
     /// <summary>
-    /// Inits a client
+    /// Whether the client sent a heartbeat recently.
     /// </summary>
-    /// <param name="clientId">The id of the client</param>
-    /// <param name="displayName">The display name of the client</param>
-    /// <param name="lastTokenRefreshDate">The last date and time the client requested a new token</param>
-    /// <param name="deviceIdentifier">An identification of the device the client belongs to, to differentiate between devices. E.g. the device name.</param>
-    /// <param name="groups">List of groups the client is assigned to.</param>
-    public Client(
-      string clientId,
-      string displayName,
-      string deviceIdentifier,
-      ICollection<Group> groups
-    )
-    {
-      ClientId = clientId;
-      DisplayName = displayName;
-      DeviceIdentifier = deviceIdentifier;
-      Groups = groups ?? new List<Group>();
-    }
+    public bool IsOnline { get; set; }
+
+    /// <summary>
+    /// Whether the online client is playing something.
+    /// </summary>
+    public bool IsListening { get; set; }
   }
 }

@@ -29,6 +29,7 @@ namespace Identity.Controllers
   public class ClientController(IClientRepository clientRepository,
     IHubContext<RegisterClientHub> hubContext,
     ClientApplicationService service,
+    OnlineClients onlineClients,
     IConfiguration configuration) : ControllerBase
   {
 
@@ -63,7 +64,8 @@ namespace Identity.Controllers
       {
         Groups = tagFilter.Groups,
         OnlyNew = tagFilter.OnlyNew,
-        Inactive = tagFilter.Inactive
+        Inactive = tagFilter.Inactive,
+        Online = tagFilter.Online
       };
       return clientRepository.ListClients(appTagFilter, filter, skip, take);
     }
@@ -196,7 +198,37 @@ namespace Identity.Controllers
     {
       var clientId = HttpContext.User.GetClaim(Claims.Subject) ?? "";
       await clientRepository.DeleteClient(clientId);
+      onlineClients.Remove(clientId);
       return Ok();
+    }
+
+    /// <summary>
+    /// Marks the current authenticated client as online for <see cref="OnlineClients.Timeout"/>. Nothing is stored in the database.
+    /// </summary>
+    /// <param name="request">Whether the client is playing something.</param>
+    [HttpPost("heartbeat")]
+    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
+    public IActionResult Heartbeat([FromBody] HeartbeatRequest request)
+    {
+      var clientId = HttpContext.User.GetClaim(Claims.Subject);
+      if (string.IsNullOrEmpty(clientId))
+      {
+        return Forbid();
+      }
+
+      onlineClients.Seen(clientId, request.Listening, DateTime.UtcNow);
+      return NoContent();
+    }
+
+    /// <summary>
+    /// Marks the current authenticated client as offline.
+    /// </summary>
+    [HttpDelete("heartbeat")]
+    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
+    public IActionResult EndHeartbeat()
+    {
+      onlineClients.Remove(HttpContext.User.GetClaim(Claims.Subject) ?? "");
+      return NoContent();
     }
 
     /// <summary>

@@ -23,6 +23,11 @@ public class TagFilter
   /// </summary>
   public bool Inactive { get; set; }
 
+  /// <summary>
+  /// Show only clients, which are online.
+  /// </summary>
+  public bool Online { get; set; }
+
   public TagFilter()
   {
     Groups = [];
