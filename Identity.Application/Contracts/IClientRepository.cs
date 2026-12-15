@@ -19,10 +19,11 @@ namespace Identity.Application.Contracts
     Clients ListClients(TagFilter tagFilter, string? filter = null, int skip = List.Skip, int take = List.Take);
 
     /// <summary>
-    /// Deletes one client
+    /// Deletes one client and ends its online status.
     /// </summary>
     /// <param name="id">Id of client to be deleted</param>
-    Task DeleteClient(string id);
+    /// <param name="byClient">Whether the client removes its registration itself instead of an admin.</param>
+    Task DeleteClient(string id, bool byClient = false);
 
     /// <summary>
     /// Lists the ids of the existing admin clients
@@ -114,5 +115,20 @@ namespace Identity.Application.Contracts
     /// <param name="clients">Clients groups should be laoded.</param>
     /// <returns>Ids of assigned groups.</returns>
     Groups GetAssignedGroups(List<string> clients);
+
+    /// <summary>
+    /// Loads the personal data stored about the client.
+    /// </summary>
+    /// <param name="clientId">Id of the client.</param>
+    /// <returns>The data or null, if the client does not exist.</returns>
+    ClientData? GetClientData(string clientId);
+
+    /// <summary>
+    /// Loads the statistics of the registered clients.
+    /// </summary>
+    /// <param name="from">First UTC day of the range.</param>
+    /// <param name="to">Last UTC day of the range.</param>
+    /// <param name="now">The current time.</param>
+    ClientStatistics GetStatistics(DateOnly from, DateOnly to, DateTime now);
   }
 }

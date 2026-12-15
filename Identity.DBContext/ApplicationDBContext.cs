@@ -18,6 +18,8 @@ namespace Identity.DBContext
 
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
+    public DbSet<ClientActivity> ClientActivities => Set<ClientActivity>();
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseSnakeCaseNamingConvention();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -26,6 +28,8 @@ namespace Identity.DBContext
       base.OnModelCreating(modelBuilder);
 
       modelBuilder.Entity<IdentityPasskeyData>().HasNoKey();
+      modelBuilder.Entity<ClientActivity>().HasIndex(a => a.Day);
+      modelBuilder.Entity<ClientActivity>().HasIndex(a => new { a.Kind, a.Day });
 
       modelBuilder.UseOpenIddict<OpenIddictClientApplication, OpenIddictClientAuthorization, OpenIddictClientScope, OpenIddictClientToken, string>();
 

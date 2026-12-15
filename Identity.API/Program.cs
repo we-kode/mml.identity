@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
+using Identity.Application.IdentityConstants;
 using Identity.Application.Services;
 using Identity.Application.Types;
 using Identity.Application.Utils;
@@ -15,6 +16,7 @@ using Identity.Infrastructure;
 using Identity.Middleware;
 using Identity.Sockets;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +33,7 @@ using Rebus.Transport.InMem;
 using ScottBrady91.AspNetCore.Identity;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using System;
+using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using static OpenIddict.Server.OpenIddictServerEvents;
@@ -288,6 +291,16 @@ builder.Host.ConfigureContainer<ContainerBuilder>(cBuilder =>
 
 #region kestrel
 builder.Services.AddTrustedForwardedHeaders(builder.Configuration);
+builder.Services.AddRateLimiter(options =>
+{
+  options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+  foreach (var (name, (permits, window)) in RateLimits.Policies)
+  {
+    options.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(
+      context.User.FindFirst(Claims.Subject)?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? string.Empty,
+      _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = window }));
+  }
+});
 var tlsCert = builder.Configuration["TLS:Cert"];
 var useTls = !string.IsNullOrWhiteSpace(tlsCert);
 Console.WriteLine(useTls
@@ -411,6 +424,7 @@ app.UseRouting();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 app.MapHub<RegisterClientHub>("/hub/client");
 app.MapHub<ClientStatusHub>("/hub/client/status");

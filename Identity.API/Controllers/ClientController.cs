@@ -10,6 +10,7 @@ using Identity.Sockets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using OpenIddict.Abstractions;
@@ -160,6 +161,43 @@ namespace Identity.Controllers
     }
 
     /// <summary>
+    /// Returns the personal data the server stores about the current authenticated client.
+    /// </summary>
+    /// <response code="404">If the client does not exist anymore.</response>
+    /// <response code="429">If the client requested its data too often.</response>
+    [HttpGet("data")]
+    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
+    [EnableRateLimiting(RateLimits.ClientData)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public ActionResult<ClientData> Data()
+    {
+      var data = clientRepository.GetClientData(HttpContext.User.GetClaim(Claims.Subject) ?? "");
+      return data == null ? NotFound() : data;
+    }
+
+    /// <summary>
+    /// Returns the statistics of the registered clients for the given range of UTC days.
+    /// </summary>
+    /// <param name="from">First day of the range.</param>
+    /// <param name="to">Last day of the range.</param>
+    /// <response code="400">If the range is invalid or longer than <see cref="ClientStatisticsLimits.MaxDays"/> days.</response>
+    [HttpGet("statistics")]
+    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public ActionResult<ClientStatistics> Statistics([FromQuery] DateOnly from, [FromQuery] DateOnly to)
+    {
+      if (from > to || to.DayNumber - from.DayNumber >= ClientStatisticsLimits.MaxDays)
+      {
+        return BadRequest();
+      }
+
+      return clientRepository.GetStatistics(from, to, DateTime.UtcNow);
+    }
+
+    /// <summary>
     /// Returns server connection settings for a client including the server name clients should connect to, if configured.
     /// </summary>
     [HttpGet("connection_settings")]
@@ -197,8 +235,7 @@ namespace Identity.Controllers
     public async Task<IActionResult> RemoveRegistration()
     {
       var clientId = HttpContext.User.GetClaim(Claims.Subject) ?? "";
-      await clientRepository.DeleteClient(clientId);
-      onlineClients.Remove(clientId);
+      await clientRepository.DeleteClient(clientId, byClient: true);
       return Ok();
     }
 
