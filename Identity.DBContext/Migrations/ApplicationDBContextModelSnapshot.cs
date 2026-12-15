@@ -18,7 +18,7 @@ namespace Identity.DBContext.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("public")
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -40,6 +40,35 @@ namespace Identity.DBContext.Migrations
                         .HasDatabaseName("ix_group_open_iddict_client_application_groups_id");
 
                     b.ToTable("group_open_iddict_client_application", "public");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.ClientActivity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.HasKey("Id")
+                        .HasName("pk_client_activity");
+
+                    b.HasIndex("Day")
+                        .HasDatabaseName("ix_client_activity_day");
+
+                    b.HasIndex("Kind", "Day")
+                        .HasDatabaseName("ix_client_activity_kind_day");
+
+                    b.ToTable("client_activity", "public");
                 });
 
             modelBuilder.Entity("Identity.DBContext.Models.Group", b =>

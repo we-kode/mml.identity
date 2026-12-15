@@ -1,5 +1,7 @@
 ﻿using Identity.Application.Contracts;
+using Identity.Application.Models;
 using Identity.Application.Services;
+using Identity.Application.Types;
 using Identity.DBContext;
 using Identity.DBContext.Models;
 using Identity.Infrastructure;
@@ -86,6 +88,115 @@ public class SqlClientRepositoryTests
     var onlineOnly = repository.ListClients(new TagFilter { Online = true });
     Assert.Equal("tablet", Assert.Single(onlineOnly.Items).ClientId);
     Assert.Equal(1, onlineOnly.TotalCount);
+  }
+
+  [Theory]
+  [InlineData(false, ClientActivityKind.DeletedByAdmin)]
+  [InlineData(true, ClientActivityKind.DeletedByClient)]
+  public async Task DeleteClient_EndsOnlineStatusAndCountsReason(bool byClient, ClientActivityKind kind)
+  {
+    var options = CreateOptions();
+    var online = new OnlineClients();
+    online.Seen("phone", false, DateTime.UtcNow);
+    var repository = CreateDeviceRepository(options, online);
+
+    await repository.DeleteClient("phone", byClient);
+
+    Assert.False(online.Online(DateTime.UtcNow).ContainsKey("phone"));
+    using var context = new ApplicationDBContext(options);
+    Assert.Equal((int)kind, Assert.Single(context.ClientActivities).Kind);
+  }
+
+  [Fact]
+  public async Task DeleteClient_DoesNotCountApiClients()
+  {
+    var options = CreateOptions();
+    var repository = CreateRepository("hash", options);
+
+    await repository.DeleteClient("media");
+
+    using var context = new ApplicationDBContext(options);
+    Assert.Empty(context.ClientActivities);
+  }
+
+  [Fact]
+  public async Task CreateClient_CountsRegistrationWithoutClient()
+  {
+    var options = CreateOptions();
+    var repository = CreateRepository("hash", options);
+
+    await repository.CreateClient("new-client", "secret", "key", "device", "identifier");
+
+    using var context = new ApplicationDBContext(options);
+    var activity = Assert.Single(context.ClientActivities);
+    Assert.Equal((int)ClientActivityKind.Registered, activity.Kind);
+    Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), activity.Day);
+  }
+
+  [Fact]
+  public void UpdateTokenRequestDate_CountsActiveOncePerDay()
+  {
+    var options = CreateOptions();
+    var repository = CreateDeviceRepository(options);
+
+    repository.UpdateTokenRequestDate("phone");
+    repository.UpdateTokenRequestDate("phone");
+
+    using var context = new ApplicationDBContext(options);
+    Assert.Equal((int)ClientActivityKind.Active, Assert.Single(context.ClientActivities).Kind);
+  }
+
+  [Fact]
+  public void GetStatistics_CalculatesTotalsBackwards()
+  {
+    var options = CreateOptions();
+    var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+    var repository = CreateDeviceRepository(options, lastTokenRefresh: now.AddDays(-40));
+    using (var context = new ApplicationDBContext(options))
+    {
+      context.Applications.Add(new OpenIddictClientApplication { Id = "3", ClientId = "tablet", DeviceIdentifier = "tablet", Permissions = "[]", LastTokenRefreshDate = now.AddDays(-1) });
+      context.ClientActivities.AddRange(
+        Activity(new DateOnly(2026, 12, 8), ClientActivityKind.Registered),
+        Activity(new DateOnly(2026, 12, 8), ClientActivityKind.Registered),
+        Activity(new DateOnly(2026, 12, 9), ClientActivityKind.DeletedByClient),
+        Activity(new DateOnly(2026, 12, 9), ClientActivityKind.Active),
+        Activity(new DateOnly(2026, 12, 10), ClientActivityKind.Registered));
+      context.SaveChanges();
+    }
+
+    var statistics = repository.GetStatistics(new DateOnly(2026, 12, 8), new DateOnly(2026, 12, 9), now);
+
+    Assert.Equal(2, statistics.Total);
+    Assert.Equal(1, statistics.Active);
+    Assert.Equal(new DateOnly(2026, 12, 9), statistics.CountedSince);
+    Assert.Equal(
+      [new ClientStatisticsDay(new DateOnly(2026, 12, 8), 2, 2, 0, 0, 0), new ClientStatisticsDay(new DateOnly(2026, 12, 9), 1, 0, 0, 1, 1)],
+      statistics.Days);
+  }
+
+  [Fact]
+  public void GetClientData_ReturnsOwnDataOrNull()
+  {
+    var repository = CreateDeviceRepository(CreateOptions());
+
+    var data = repository.GetClientData("phone");
+
+    Assert.NotNull(data);
+    Assert.Equal(("phone", "Phone", "phone"), (data.ClientId, data.DisplayName, data.DeviceIdentifier));
+    Assert.Null(repository.GetClientData("unknown"));
+  }
+
+  private static ClientActivity Activity(DateOnly day, ClientActivityKind kind) => new() { Day = day, Kind = (int)kind };
+
+  private static SqlClientRepository CreateDeviceRepository(DbContextOptions<ApplicationDBContext> options, OnlineClients? online = null, DateTime lastTokenRefresh = default)
+  {
+    using (var context = new ApplicationDBContext(options))
+    {
+      context.Applications.Add(new OpenIddictClientApplication { Id = "2", ClientId = "phone", DisplayName = "Phone", DeviceIdentifier = "phone", Permissions = "[]", LastTokenRefreshDate = lastTokenRefresh });
+      context.SaveChanges();
+    }
+
+    return new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), online ?? new OnlineClients());
   }
 
   private static void AssertQueued(ApplicationDBContext context, string clientId)

@@ -2,6 +2,7 @@
 using Identity.Application.Contracts;
 using Identity.Application.Models;
 using Identity.Application.Services;
+using Identity.Application.Types;
 using Identity.DBContext;
 using Identity.DBContext.Models;
 using Messages.Events;
@@ -12,6 +13,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using static OpenIddict.Abstractions.OpenIddictConstants;
+using ClientStatisticsLimits = Identity.Application.IdentityConstants.ClientStatisticsLimits;
 using DBGroup = Identity.DBContext.Models.Group;
 
 namespace Identity.Infrastructure
@@ -74,8 +76,9 @@ namespace Identity.Infrastructure
       };
     }
 
-    public async Task DeleteClient(string id)
+    public async Task DeleteClient(string id, bool byClient = false)
     {
+      onlineClients.Remove(id);
       using var context = contextFactory();
       var client = context.Applications.FirstOrDefault(app => !string.IsNullOrEmpty(app.ClientId) && app.ClientId == id);
       if (client == null)
@@ -87,6 +90,10 @@ namespace Identity.Infrastructure
       context.Authorizations.RemoveRange(context.Authorizations.Where(authorization => authorization.Application == client));
       context.Applications.Remove(client);
       context.OutboxMessages.Add(OutboxMessage.Create(new ClientStateUpdated(id)));
+      if (IsDevice(client))
+      {
+        AddActivity(context, byClient ? ClientActivityKind.DeletedByClient : ClientActivityKind.DeletedByAdmin, DateTime.UtcNow);
+      }
       await context.SaveChangesAsync().ConfigureAwait(false);
     }
 
@@ -162,6 +169,7 @@ namespace Identity.Infrastructure
       };
 
       context.Applications.Add(client);
+      AddActivity(context, ClientActivityKind.Registered, client.RegistrationDate);
       context.OutboxMessages.Add(OutboxMessage.Create(new ClientStateUpdated(client.ClientId)));
       await context.SaveChangesAsync().ConfigureAwait(false);
     }
@@ -226,8 +234,85 @@ namespace Identity.Infrastructure
       {
         return;
       }
-      client.LastTokenRefreshDate = DateTime.UtcNow;
+      var now = DateTime.UtcNow;
+      if (IsDevice(client) && client.LastTokenRefreshDate.Date < now.Date)
+      {
+        AddActivity(context, ClientActivityKind.Active, now);
+      }
+
+      client.LastTokenRefreshDate = now;
       context.SaveChanges();
+    }
+
+    public ClientData? GetClientData(string clientId)
+    {
+      using var context = contextFactory();
+      var client = context.Applications
+        .Include(app => app.Groups)
+        .FirstOrDefault(app => !string.IsNullOrEmpty(app.ClientId) && app.ClientId == clientId);
+      if (client == null)
+      {
+        return null;
+      }
+
+      return new ClientData(
+        client.ClientId!,
+        client.DisplayName ?? "",
+        client.DeviceIdentifier,
+        client.RegistrationDate,
+        client.LastTokenRefreshDate,
+        [.. client.Groups.Select(g => g.Name).Order()]);
+    }
+
+    public ClientStatistics GetStatistics(DateOnly from, DateOnly to, DateTime now)
+    {
+      using var context = contextFactory();
+      var devices = context.Applications
+        .Where(app => !string.IsNullOrEmpty(app.Permissions))
+        .Where(app => !string.IsNullOrWhiteSpace(app.DeviceIdentifier));
+      var total = devices.Count();
+      var activeSince = now.AddDays(-ClientStatisticsLimits.ActiveDays);
+      var active = devices.Count(app => app.LastTokenRefreshDate >= activeSince);
+      var countedSince = new[] { ClientActivityKind.DeletedByAdmin, ClientActivityKind.DeletedByClient, ClientActivityKind.Active }
+        .Select(kind => context.ClientActivities.Where(a => a.Kind == (int)kind).Min(a => (DateOnly?)a.Day))
+        .Min();
+      var counts = context.ClientActivities
+        .Where(a => a.Day >= from)
+        .GroupBy(a => new { a.Day, a.Kind })
+        .Select(g => new { g.Key.Day, g.Key.Kind, Count = g.Count() })
+        .ToList();
+
+      int Count(DateOnly day, ClientActivityKind kind) => counts.FirstOrDefault(c => c.Day == day && c.Kind == (int)kind)?.Count ?? 0;
+      int Change(DateOnly day) => Count(day, ClientActivityKind.Registered) - Count(day, ClientActivityKind.DeletedByAdmin) - Count(day, ClientActivityKind.DeletedByClient);
+
+      var endTotal = total - counts.Where(c => c.Day > to).Sum(c => c.Kind switch
+      {
+        (int)ClientActivityKind.Registered => c.Count,
+        (int)ClientActivityKind.DeletedByAdmin or (int)ClientActivityKind.DeletedByClient => -c.Count,
+        _ => 0,
+      });
+      var days = new List<ClientStatisticsDay>();
+      for (var day = to; day >= from; day = day.AddDays(-1))
+      {
+        days.Add(new ClientStatisticsDay(
+          day,
+          endTotal,
+          Count(day, ClientActivityKind.Registered),
+          Count(day, ClientActivityKind.DeletedByAdmin),
+          Count(day, ClientActivityKind.DeletedByClient),
+          Count(day, ClientActivityKind.Active)));
+        endTotal -= Change(day);
+      }
+
+      days.Reverse();
+      return new ClientStatistics(total, active, ClientStatisticsLimits.ActiveDays, countedSince, days);
+    }
+
+    private static bool IsDevice(OpenIddictClientApplication client) => !string.IsNullOrWhiteSpace(client.DeviceIdentifier);
+
+    private static void AddActivity(ApplicationDBContext context, ClientActivityKind kind, DateTime time)
+    {
+      context.ClientActivities.Add(new ClientActivity { Day = DateOnly.FromDateTime(time), Kind = (int)kind });
     }
 
     private static Client MapModel(OpenIddictClientApplication client)
