@@ -28,6 +28,12 @@ public class TagFilter
   /// </summary>
   public bool Online { get; set; }
 
+  /// <summary>
+  /// Names of the filters, which return the clients matching none of their values instead of one of them. Only <c>groups</c> can be
+  /// inverted.
+  /// </summary>
+  public IList<string> Inverted { get; set; } = [];
+
   public TagFilter()
   {
     Groups = [];

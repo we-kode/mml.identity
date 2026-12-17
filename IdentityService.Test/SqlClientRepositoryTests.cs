@@ -90,6 +90,25 @@ public class SqlClientRepositoryTests
     Assert.Equal(1, onlineOnly.TotalCount);
   }
 
+  [Fact]
+  public void ListClients_InvertedGroups_ReturnsClientsInNoneOfThem()
+  {
+    var options = CreateOptions();
+    var choir = new Identity.DBContext.Models.Group { Id = Guid.NewGuid(), Name = "Choir" };
+    using (var context = new ApplicationDBContext(options))
+    {
+      context.Applications.AddRange(
+        new OpenIddictClientApplication { Id = "2", ClientId = "phone", DisplayName = "Phone", DeviceIdentifier = "phone", Permissions = "[]", Groups = [choir] },
+        new OpenIddictClientApplication { Id = "3", ClientId = "tablet", DisplayName = "Tablet", DeviceIdentifier = "tablet", Permissions = "[]" });
+      context.SaveChanges();
+    }
+
+    IClientRepository repository = new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), new OnlineClients());
+
+    Assert.Equal("phone", Assert.Single(repository.ListClients(new TagFilter { Groups = [choir.Id] }).Items).ClientId);
+    Assert.Equal("tablet", Assert.Single(repository.ListClients(new TagFilter { Groups = [choir.Id], Inverted = ["groups"] }).Items).ClientId);
+  }
+
   [Theory]
   [InlineData(false, ClientActivityKind.DeletedByAdmin)]
   [InlineData(true, ClientActivityKind.DeletedByClient)]

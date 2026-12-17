@@ -35,7 +35,9 @@ namespace Identity.Infrastructure
 
       if (tagFilter.Groups.Count > 0)
       {
-        query = query.Where(c => c.Groups.Any(g => tagFilter.Groups.Contains(g.Id)));
+        query = tagFilter.Inverted.Contains("groups", StringComparer.OrdinalIgnoreCase)
+          ? query.Where(c => !c.Groups.Any(g => tagFilter.Groups.Contains(g.Id)))
+          : query.Where(c => c.Groups.Any(g => tagFilter.Groups.Contains(g.Id)));
       }
 
       DateTime oldestDate = DateTime.UtcNow.Subtract(new TimeSpan(24, 0, 0));
