@@ -66,7 +66,8 @@ namespace Identity.Controllers
         Groups = tagFilter.Groups,
         OnlyNew = tagFilter.OnlyNew,
         Inactive = tagFilter.Inactive,
-        Online = tagFilter.Online
+        Online = tagFilter.Online,
+        Inverted = tagFilter.Inverted
       };
       return clientRepository.ListClients(appTagFilter, filter, skip, take);
     }
