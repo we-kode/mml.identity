@@ -1,4 +1,6 @@
-﻿namespace Identity.Application.Models
+﻿using System.Collections.Generic;
+
+namespace Identity.Application.Models
 {
   /// <summary>
   /// Represents one user in the application.
@@ -11,7 +13,8 @@
   /// <param name="isAdmin">Determines if this user is an admin</param>
   /// <param name="isConfirmed">Determines if user has confirmed account</param>
   /// <param name="isDeletable">Determines if user can be deleted</param>
-  public class User(long id, string name, bool isAdmin, bool isConfirmed, bool isDeletable = true)
+  /// <param name="roles">Roles assigned to the user</param>
+  public class User(long id, string name, bool isAdmin, bool isConfirmed, bool isDeletable = true, IList<RoleReference>? roles = null)
   {
     /// <summary>
     /// Id of the user
@@ -36,6 +39,11 @@
     /// <summary>
     /// Determines if user can be deleted
     /// </summary>
-    public bool IsDeletable { get; } = isDeletable;
+    public bool IsDeletable { get; set; } = isDeletable;
+
+    /// <summary>
+    /// Roles assigned to the user
+    /// </summary>
+    public IList<RoleReference> Roles { get; } = roles ?? [];
   }
 }

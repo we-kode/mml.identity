@@ -55,10 +55,12 @@ namespace Identity.CLI
           .ConfigureContainer<ContainerBuilder>((context, cBuilder) =>
           {
             cBuilder.RegisterType<ApplicationService>();
+            cBuilder.RegisterType<OnlineClients>().SingleInstance();
             cBuilder.RegisterType<BCryptPasswordHasher<IdentityUser<long>>>().AsImplementedInterfaces();
 
             cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
             cBuilder.RegisterType<SqlIdentityRepository>().AsImplementedInterfaces();
+            cBuilder.RegisterType<SqlRoleRepository>().AsImplementedInterfaces();
             cBuilder.RegisterType<SqlClientRepository>().AsImplementedInterfaces();
 
             ApplicationDBContext factory()

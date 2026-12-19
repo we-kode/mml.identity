@@ -46,15 +46,21 @@ namespace Identity.Application.Services
     /// </summary>
     /// <param name="actualUserId">The user id who performs the action</param>
     /// <param name="userId">Id of user to be deleted</param>
-    public async Task DeleteUser(long actualUserId, long userId)
+    /// <returns>False, if the user was kept, because it is the own account or the last superadmin.</returns>
+    public async Task<bool> DeleteUser(long actualUserId, long userId)
     {
       if (actualUserId == userId)
       {
-        return;
+        return false;
+      }
+
+      if (!await identityRepository.Delete(userId).ConfigureAwait(false))
+      {
+        return false;
       }
 
       await RevokeTokens(userId).ConfigureAwait(false);
-      await identityRepository.Delete(userId).ConfigureAwait(false);
+      return true;
     }
 
     /// <summary>

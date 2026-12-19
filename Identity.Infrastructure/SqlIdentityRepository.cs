@@ -7,10 +7,13 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Messages.Events;
+using Identity.DBContext.Models;
+using System.Collections.Generic;
 
 namespace Identity.Infrastructure
 {
-  public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, Func<ApplicationDBContext> contextFactory) : IIdentityRepository
+  public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, Func<ApplicationDBContext> contextFactory, IRoleRepository roleRepository) : IIdentityRepository
   {
     private const string ADMIN_ROLE = Roles.Admin;
 
@@ -49,16 +52,22 @@ namespace Identity.Infrastructure
           .OrderBy(user => user.UserName);
 
       var count = query.Count();
-      var items = query.Select(user => new User(
+      var users = query.Skip(skip).Take(take).ToList();
+      var userIds = users.Select(user => user.Id).ToList();
+      var admins = context.UserRoles.Where(ur => userIds.Contains(ur.UserId) && ur.RoleId == adminRoleId).Select(ur => ur.UserId).ToHashSet();
+      var roles = context.UserRoles
+        .Where(ur => userIds.Contains(ur.UserId) && ur.RoleId != adminRoleId)
+        .Join(context.Roles, ur => ur.RoleId, role => role.Id, (ur, role) => new { ur.UserId, role.Id, role.Name })
+        .OrderBy(r => r.Name)
+        .ToLookup(r => r.UserId, r => new RoleReference(r.Id, r.Name ?? string.Empty));
+      var items = users.Select(user => new User(
         user.Id,
         user.UserName ?? string.Empty,
-        context.UserRoles.Where(userRole => userRole.UserId == user.Id && userRole.RoleId == adminRoleId).Any(),
+        admins.Contains(user.Id),
         user.EmailConfirmed,
-        user.Id != actualUserId
-      ))
-          .Skip(skip)
-          .Take(take)
-          .ToList();
+        user.Id != actualUserId,
+        [.. roles[user.Id]]
+      )).ToList();
       return new Users
       {
         TotalCount = count,
@@ -76,17 +85,27 @@ namespace Identity.Infrastructure
     {
       var result = await userManager.FindByIdAsync(id.ToString()).ConfigureAwait(false);
       var isAdmin = await userManager.IsInRoleAsync(result!, ADMIN_ROLE).ConfigureAwait(false);
-      return new User(result!.Id, result.UserName ?? string.Empty, isAdmin, result.EmailConfirmed);
+      var roles = await roleRepository.GetUserRoles(result!.Id).ConfigureAwait(false);
+      return new User(result!.Id, result.UserName ?? string.Empty, isAdmin, result.EmailConfirmed, true, roles);
     }
 
-    public async Task Delete(long userId)
+    public async Task<bool> Delete(long userId)
     {
       var user = await userManager.FindByIdAsync(userId.ToString()).ConfigureAwait(false);
       if (user == null)
       {
-        return;
+        return true;
       }
+
+      // Withdrawing the roles first also reports the change and keeps the last superadmin.
+      if (!await roleRepository.SetUserRoles(userId, []).ConfigureAwait(false))
+      {
+        return false;
+      }
+
+      await DeleteSettings(userId).ConfigureAwait(false);
       await userManager.DeleteAsync(user).ConfigureAwait(false);
+      return true;
     }
 
     public async Task UpdateUserName(long id, string name)
@@ -131,7 +150,8 @@ namespace Identity.Infrastructure
     {
       var result = await userManager.FindByNameAsync(name).ConfigureAwait(false);
       var isAdmin = await userManager.IsInRoleAsync(result!, ADMIN_ROLE).ConfigureAwait(false);
-      return new User(result!.Id, result.UserName ?? string.Empty, isAdmin, result.EmailConfirmed);
+      var roles = await roleRepository.GetUserRoles(result!.Id).ConfigureAwait(false);
+      return new User(result!.Id, result.UserName ?? string.Empty, isAdmin, result.EmailConfirmed, true, roles);
     }
 
     public async Task ResetPassword(long id, string changedPassword)
@@ -151,6 +171,34 @@ namespace Identity.Infrastructure
     {
       var user = await userManager.FindByIdAsync(userId.ToString()).ConfigureAwait(false);
       return user != null && user.EmailConfirmed;
+    }
+
+    public async Task<string?> GetSettings(long userId)
+    {
+      using var context = contextFactory();
+      return await context.AdminSettings.Where(s => s.UserId == userId).Select(s => s.Payload).FirstOrDefaultAsync().ConfigureAwait(false);
+    }
+
+    public async Task SaveSettings(long userId, string payload)
+    {
+      using var context = contextFactory();
+      var setting = await context.AdminSettings.FirstOrDefaultAsync(s => s.UserId == userId).ConfigureAwait(false);
+      if (setting == null)
+      {
+        setting = new AdminSetting { UserId = userId };
+        context.AdminSettings.Add(setting);
+      }
+
+      setting.Payload = payload;
+      setting.UpdatedAt = DateTime.UtcNow;
+      await context.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    public async Task DeleteSettings(long userId)
+    {
+      using var context = contextFactory();
+      context.AdminSettings.RemoveRange(context.AdminSettings.Where(s => s.UserId == userId));
+      await context.SaveChangesAsync().ConfigureAwait(false);
     }
   }
 }
