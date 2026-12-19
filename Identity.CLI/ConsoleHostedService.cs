@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace Identity.CLI
 {
-  public class ConsoleHostedService(IHostApplicationLifetime appLifetime, IIdentityRepository identityRepository, IClientRepository clientRepository) : IHostedService
+  public class ConsoleHostedService(IHostApplicationLifetime appLifetime, IIdentityRepository identityRepository, IClientRepository clientRepository, IRoleRepository roleRepository) : IHostedService
   {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -19,7 +19,7 @@ namespace Identity.CLI
               var args = Environment.GetCommandLineArgs();
               if (args.Length == 1)
               {
-                var adminUser = new AdminUser(identityRepository, clientRepository);
+                var adminUser = new AdminUser(identityRepository, clientRepository, roleRepository);
                 if (!await adminUser.CreateUser().ConfigureAwait(false))
                 {
                   return;

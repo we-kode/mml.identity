@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 
 namespace Identity.Contracts
@@ -5,29 +6,28 @@ namespace Identity.Contracts
   /// <summary>
   /// Auhtorization information of one user.
   /// </summary>
-  public class UserCreationRequest
+  /// <remarks>
+  /// Creates instance
+  /// </remarks>
+  /// <param name="name">The username</param>
+  /// <param name="password">The password</param>
+  public class UserCreationRequest(string name, string? password = null)
   {
     /// <summary>
     /// The username
     /// </summary>
     [Required(ErrorMessageResourceName = nameof(Resources.ValidationMessages.Required), ErrorMessageResourceType = typeof(Resources.ValidationMessages))]
-    public string Name { get; set; }
+    public string Name { get; set; } = name;
 
     /// <summary>
     /// the password
     /// </summary>
     [MinLength(12, ErrorMessageResourceName = nameof(Resources.ValidationMessages.MinLength), ErrorMessageResourceType = typeof(Resources.ValidationMessages))]
-    public string? Password { get; set; }
+    public string? Password { get; set; } = password;
 
     /// <summary>
-    /// Creates instance
+    /// Ids of the admin roles to be assigned. Null keeps the current roles.
     /// </summary>
-    /// <param name="name">The username</param>
-    /// <param name="password">The password</param>
-    public UserCreationRequest(string name, string? password = null)
-    {
-      Name = name;
-      Password = password;
-    }
+    public IList<long>? Roles { get; set; }
   }
 }

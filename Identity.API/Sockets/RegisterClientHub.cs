@@ -1,5 +1,6 @@
 ﻿using Identity.Application.IdentityConstants;
 using Identity.Extensions;
+using Identity.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Caching.Distributed;
@@ -15,7 +16,7 @@ namespace Identity.Sockets
   /// <summary>
   /// Signalr hub to registrate new clients
   /// </summary>
-  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  [RequirePermission(Permissions.Clients.Register)]
   public class RegisterClientHub(IConfiguration configuration, IDistributedCache cache, IHubContext<RegisterClientHub> hubContext) : Hub
   {
 

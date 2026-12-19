@@ -46,6 +46,7 @@ namespace Identity.HostedServices
       typeof(GroupDeleted),
       typeof(GroupUpdated),
       typeof(ClientStateUpdated),
+      typeof(AdminPermissionsChanged),
     }.ToDictionary(type => type.FullName!);
 
     /// <inheritdoc/>

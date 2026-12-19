@@ -1,6 +1,8 @@
 ﻿using Asp.Versioning;
 using Identity.Application.Contracts;
 using Identity.Application.IdentityConstants;
+using Identity.Authorization;
+using Permissions = Identity.Application.IdentityConstants.Permissions;
 using Identity.Application.Models;
 using Identity.Application.Services;
 using Identity.Contracts;
@@ -16,6 +18,7 @@ using Microsoft.Extensions.Configuration;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -31,7 +34,8 @@ namespace Identity.Controllers
     IHubContext<RegisterClientHub> hubContext,
     ClientApplicationService service,
     OnlineClients onlineClients,
-    IConfiguration configuration) : ControllerBase
+    IConfiguration configuration,
+    PermissionService permissionService) : ControllerBase
   {
 
     /// <summary>
@@ -43,7 +47,7 @@ namespace Identity.Controllers
     /// <returns><see cref="Clients"/></returns>
     [Obsolete("Use POST method instead.")]
     [HttpGet("list")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.View, Permissions.Statistics.View)]
     public Clients List([FromQuery] string? filter, [FromQuery] int skip = Application.IdentityConstants.List.Skip, [FromQuery] int take = Application.IdentityConstants.List.Take)
     {
       return clientRepository.ListClients(new Application.Contracts.TagFilter(), filter, skip, take);
@@ -58,7 +62,7 @@ namespace Identity.Controllers
     /// <param name="take">Size of chunk to be loaded</param>
     /// <returns><see cref="Clients"/></returns>
     [HttpPost("list")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.View, Permissions.Statistics.View)]
     public Clients List([FromBody] Contracts.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.IdentityConstants.List.Skip, [FromQuery] int take = Application.IdentityConstants.List.Take)
     {
       var appTagFilter = new Application.Contracts.TagFilter
@@ -77,7 +81,7 @@ namespace Identity.Controllers
     /// </summary>
     /// <param name="ids">ids of the clients to be removed.</param>
     [HttpPost("deleteList")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.Delete)]
     public async Task<IActionResult> DeleteList([FromBody] IList<string> ids)
     {
       foreach (var id in ids)
@@ -93,7 +97,7 @@ namespace Identity.Controllers
     /// </summary>
     /// <param name="ids">ids of the clients to be assigned.</param>
     [HttpPost("assign")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.AssignGroups)]
     public IActionResult Assign([FromBody] AssignmentRequest request)
     {
       clientRepository.Assign(request.Items, request.InitGroups, request.Groups);
@@ -105,7 +109,7 @@ namespace Identity.Controllers
     /// </summary>
     /// <param name="ids">ids of the clients to load groups from.</param>
     [HttpPost("assignedGroups")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.AssignGroups, Permissions.Clients.View)]
     public Groups AssignedGroups([FromBody] List<string> clients)
     {
       return clientRepository.GetAssignedGroups(clients);
@@ -116,7 +120,7 @@ namespace Identity.Controllers
     /// </summary>
     /// <param name="id">id of the client to be removed.</param>
     [HttpDelete("{id}")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.Delete)]
     public async Task<IActionResult> Delete(string id)
     {
       await clientRepository.DeleteClient(id);
@@ -131,7 +135,7 @@ namespace Identity.Controllers
     /// <response code="404">If client does not exist.</response>
     [HttpGet("{id:Guid}")]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.View, Permissions.Clients.Edit, Permissions.Clients.AssignGroups)]
     public ActionResult<Client> Get(Guid id)
     {
       if (!clientRepository.ClientExists(id.ToString()))
@@ -149,12 +153,21 @@ namespace Identity.Controllers
     /// <response code="404">If user does not exists.</response>
     [HttpPost()]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.Edit, Permissions.Clients.AssignGroups)]
     public async Task<IActionResult> Post([FromBody] ClientUpdateRequest request)
     {
       if (!clientRepository.ClientExists(request.ClientId.ToString()))
       {
         return NotFound();
+      }
+
+      var current = clientRepository.GetClient(request.ClientId.ToString());
+      var permissions = await permissionService.Get(HttpContext.User).ConfigureAwait(false);
+      var changesClient = current.DisplayName != request.DisplayName || current.DeviceIdentifier != request.DeviceIdentifier;
+      var changesGroups = !current.Groups.Select(g => g.Id).ToHashSet().SetEquals(request.Groups.Select(g => g.Id));
+      if ((changesClient && !permissions.HasAny(Permissions.Clients.Edit)) || (changesGroups && !permissions.HasAny(Permissions.Clients.AssignGroups)))
+      {
+        return Forbid();
       }
 
       await clientRepository.Update(new Client(request.ClientId.ToString(), request.DisplayName, request.DeviceIdentifier, request.Groups));
@@ -185,7 +198,7 @@ namespace Identity.Controllers
     /// <param name="to">Last day of the range.</param>
     /// <response code="400">If the range is invalid or longer than <see cref="ClientStatisticsLimits.MaxDays"/> days.</response>
     [HttpGet("statistics")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.Statistics)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult<ClientStatistics> Statistics([FromQuery] DateOnly from, [FromQuery] DateOnly to)
@@ -202,7 +215,7 @@ namespace Identity.Controllers
     /// Returns server connection settings for a client including the server name clients should connect to, if configured.
     /// </summary>
     [HttpGet("connection_settings")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+    [RequirePermission(Permissions.Clients.Register)]
     public IActionResult GetConnectionSettings()
     {
       return new JsonResult(new

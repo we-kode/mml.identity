@@ -42,6 +42,27 @@ namespace Identity.DBContext.Migrations
                     b.ToTable("group_open_iddict_client_application", "public");
                 });
 
+            modelBuilder.Entity("Identity.DBContext.Models.AdminSetting", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_admin_setting");
+
+                    b.ToTable("admin_setting", "public");
+                });
+
             modelBuilder.Entity("Identity.DBContext.Models.ClientActivity", b =>
                 {
                     b.Property<long>("Id")
@@ -722,6 +743,18 @@ namespace Identity.DBContext.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_group_open_iddict_client_application_groups_groups_id");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.AdminSetting", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<long>", "User")
+                        .WithOne()
+                        .HasForeignKey("Identity.DBContext.Models.AdminSetting", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_admin_setting_asp_net_users_user_id");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Identity.DBContext.Models.OpenIddictClientAuthorization", b =>

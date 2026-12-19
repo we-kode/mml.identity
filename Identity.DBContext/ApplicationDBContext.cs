@@ -20,6 +20,8 @@ namespace Identity.DBContext
 
     public DbSet<ClientActivity> ClientActivities => Set<ClientActivity>();
 
+    public DbSet<AdminSetting> AdminSettings => Set<AdminSetting>();
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseSnakeCaseNamingConvention();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -30,6 +32,7 @@ namespace Identity.DBContext
       modelBuilder.Entity<IdentityPasskeyData>().HasNoKey();
       modelBuilder.Entity<ClientActivity>().HasIndex(a => a.Day);
       modelBuilder.Entity<ClientActivity>().HasIndex(a => new { a.Kind, a.Day });
+      modelBuilder.Entity<AdminSetting>().HasOne(s => s.User).WithOne().HasForeignKey<AdminSetting>(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
 
       modelBuilder.UseOpenIddict<OpenIddictClientApplication, OpenIddictClientAuthorization, OpenIddictClientScope, OpenIddictClientToken, string>();
 

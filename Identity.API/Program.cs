@@ -6,6 +6,7 @@ using Identity.Application.IdentityConstants;
 using Identity.Application.Services;
 using Identity.Application.Types;
 using Identity.Application.Utils;
+using Identity.Authorization;
 using Identity.DBContext;
 using Identity.DBContext.Models;
 using Identity.Extensions;
@@ -36,6 +37,7 @@ using System;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 using static OpenIddict.Abstractions.OpenIddictConstants;
+using Permissions = OpenIddict.Abstractions.OpenIddictConstants.Permissions;
 using static OpenIddict.Server.OpenIddictServerEvents;
 
 #pragma warning disable CA2208 // Instantiate argument exceptions correctly
@@ -262,6 +264,9 @@ builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
 builder.Host.ConfigureContainer<ContainerBuilder>(cBuilder =>
 {
   cBuilder.RegisterType<ApplicationService>();
+  cBuilder.RegisterType<AdminRoleService>();
+  cBuilder.RegisterType<PermissionService>();
+  cBuilder.RegisterType<PermissionHandler>().As<Microsoft.AspNetCore.Authorization.IAuthorizationHandler>();
   cBuilder.RegisterType<ClientApplicationService>();
   cBuilder.RegisterType<OnlineClients>().SingleInstance();
   if (!builder.Environment.IsEnvironment("Test"))
@@ -272,6 +277,7 @@ builder.Host.ConfigureContainer<ContainerBuilder>(cBuilder =>
   cBuilder.RegisterType<SqlIdentityRepository>().AsImplementedInterfaces();
   cBuilder.RegisterType<SqlClientRepository>().AsImplementedInterfaces();
   cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
+  cBuilder.RegisterType<SqlRoleRepository>().AsImplementedInterfaces();
 
   if (!builder.Environment.IsEnvironment("Test"))
   {
@@ -352,6 +358,9 @@ async Task InitializeDatabase()
   {
     await roleManager.CreateAsync(new IdentityRole<long>(Identity.Application.IdentityConstants.Roles.Admin));
   }
+
+  // Existing admins become superadmins on the update that introduces roles.
+  await serviceScope.ServiceProvider.GetRequiredService<Identity.Application.Contracts.IRoleRepository>().EnsureSuperadmin();
 
   // Create api clients if not exist
   var scopeManager = serviceScope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();

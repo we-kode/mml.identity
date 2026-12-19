@@ -7,11 +7,11 @@ namespace Identity.CLI
   /// <summary>
   /// Functions to create one admin user
   /// </summary>
-  public class AdminUser(IIdentityRepository identiytRepository, IClientRepository clientRepository)
+  public class AdminUser(IIdentityRepository identiytRepository, IClientRepository clientRepository, IRoleRepository roleRepository)
   {
 
     /// <summary>
-    /// Creates one admin user
+    /// Creates one admin user with the superadmin role
     /// </summary>
     /// <returns>True, if user created successfully</returns>
     public async Task<bool> CreateUser()
@@ -63,6 +63,8 @@ namespace Identity.CLI
 
       var user = await identiytRepository.CreateNewUser(userName, password).ConfigureAwait(false);
       await identiytRepository.UpdateUserPassword(user.Id, password, password).ConfigureAwait(false);
+      await roleRepository.EnsureSuperadmin().ConfigureAwait(false);
+      await roleRepository.SetUserRoles(user.Id, [await roleRepository.GetSuperadminRoleId().ConfigureAwait(false)]).ConfigureAwait(false);
       Console.WriteLine($"User {userName} created.");
       return true;
     }

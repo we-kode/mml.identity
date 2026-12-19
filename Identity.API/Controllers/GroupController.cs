@@ -1,6 +1,7 @@
 using Asp.Versioning;
 using Identity.Application.Contracts;
 using Identity.Application.IdentityConstants;
+using Identity.Authorization;
 using Identity.Application.Models;
 using Identity.Contracts;
 using Identity.Filters;
@@ -46,6 +47,7 @@ namespace Identity.Controllers
     /// <returns><see cref="Group"/> of given id.</returns>
     /// <response code="404">If group does not exist.</response>
     [HttpGet("{id:Guid}")]
+    [RequirePermission(Permissions.Groups.View, Permissions.Groups.Edit)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ServiceFilter(typeof(GroupExistsFilter))]
     public async Task<ActionResult<Group>> Get(Guid id)
@@ -59,6 +61,7 @@ namespace Identity.Controllers
     /// <param name="request">Group to be created.</param>
     /// <response code="400">If group already exists.</response>
     [HttpPost()]
+    [RequirePermission(Permissions.Groups.Create)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] GroupRequest request)
     {
@@ -87,6 +90,7 @@ namespace Identity.Controllers
     /// <param name="id">The id of group to be changed.</param>
     /// <param name="request">New information to store.</param>
     [HttpPost("{id:Guid}")]
+    [RequirePermission(Permissions.Groups.Edit)]
     [ServiceFilter(typeof(GroupExistsFilter))]
     public async Task<IActionResult> Post(Guid id, [FromBody] GroupRequest request)
     {
@@ -114,6 +118,7 @@ namespace Identity.Controllers
     /// </summary>
     /// <param name="ids">Ids of the groups to be removed.</param>
     [HttpPost("deleteList")]
+    [RequirePermission(Permissions.Groups.Delete)]
     public async Task<IActionResult> DeleteList([FromBody] ICollection<Guid> ids)
     {
       foreach (var id in ids)

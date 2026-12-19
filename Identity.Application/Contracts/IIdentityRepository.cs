@@ -43,7 +43,8 @@ namespace Identity.Application.Contracts
     /// Removes one user
     /// </summary>
     /// <param name="userId">Id of user to be deleted</param>
-    Task Delete(long userId);
+    /// <returns>False, if the user was kept, because it is the last superadmin.</returns>
+    Task<bool> Delete(long userId);
 
     /// <summary>
     /// Resets a user password to a new init password and sets account as unconfirmed.
@@ -97,5 +98,25 @@ namespace Identity.Application.Contracts
     /// <param name="userId">Id to be checked</param>
     /// <returns>True, if user is active</returns>
     Task<bool> IsActive(long userId);
+
+    /// <summary>
+    /// Loads the personal settings of one admin.
+    /// </summary>
+    /// <param name="userId">Id of the admin.</param>
+    /// <returns>The settings as JSON object or null if none are stored.</returns>
+    Task<string?> GetSettings(long userId);
+
+    /// <summary>
+    /// Stores the personal settings of one admin.
+    /// </summary>
+    /// <param name="userId">Id of the admin.</param>
+    /// <param name="payload">The settings as JSON object.</param>
+    Task SaveSettings(long userId, string payload);
+
+    /// <summary>
+    /// Removes the personal settings of one admin.
+    /// </summary>
+    /// <param name="userId">Id of the admin.</param>
+    Task DeleteSettings(long userId);
   }
 }
