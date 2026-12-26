@@ -1,4 +1,5 @@
 ﻿using Identity.Application.Contracts;
+using Identity.Application.IdentityConstants;
 using Identity.Application.Models;
 using Identity.Application.Services;
 using Identity.Application.Types;
@@ -197,6 +198,41 @@ public class SqlClientRepositoryTests
   }
 
   [Fact]
+  public async Task SaveConsent_KeepsOnlyTheLatestAnswers()
+  {
+    var repository = CreateDeviceRepository(CreateOptions());
+    var now = DateTime.UtcNow;
+    for (var i = 0; i < ConsentLimits.MaxEntries + 5; i++)
+    {
+      await repository.SaveConsent("phone", new ClientConsentData(1, i % 2 == 0, true, true, true, now.AddMinutes(i), now));
+    }
+
+    var consents = repository.GetClientData("phone")!.Consents;
+    Assert.Equal(ConsentLimits.MaxEntries, consents.Count);
+    Assert.Equal(now.AddMinutes(ConsentLimits.MaxEntries + 4), consents[0].AnsweredAt);
+  }
+
+  [Fact]
+  public async Task GetStatistics_CountsAllClientsSharingTheirPlaysExceptRefusals()
+  {
+    var options = CreateOptions();
+    var repository = CreateDeviceRepository(options);
+    await repository.CreateClient("agreed", "secret", "key", "a", "a");
+    await repository.CreateClient("withdrawn", "secret", "key", "b", "b");
+    var now = DateTime.UtcNow;
+    var consent = new ClientConsentData(1, true, true, true, true, now, now);
+    await repository.SaveConsent("agreed", consent with { Statistics = false });
+    await repository.SaveConsent("agreed", consent);
+    await repository.SaveConsent("withdrawn", consent);
+    await repository.SaveConsent("withdrawn", consent with { Statistics = false });
+
+    var today = DateOnly.FromDateTime(now);
+    var statistics = repository.GetStatistics(today, today, now);
+
+    Assert.Equal((3, 2), (statistics.Total, statistics.SharingStatistics));
+  }
+
+  [Fact]
   public void GetClientData_ReturnsOwnDataOrNull()
   {
     var repository = CreateDeviceRepository(CreateOptions());
@@ -206,6 +242,27 @@ public class SqlClientRepositoryTests
     Assert.NotNull(data);
     Assert.Equal(("phone", "Phone", "phone"), (data.ClientId, data.DisplayName, data.DeviceIdentifier));
     Assert.Null(repository.GetClientData("unknown"));
+  }
+
+  [Fact]
+  public async Task SaveConsent_StoresOnlyChangedAnswersAndDeletesThemWithTheClient()
+  {
+    var options = CreateOptions();
+    var repository = CreateDeviceRepository(options);
+    var now = DateTime.UtcNow;
+    var agreed = new ClientConsentData(1, true, true, true, true, now, now);
+    var changed = agreed with { Statistics = false, AnsweredAt = now.AddMinutes(1) };
+
+    Assert.True(await repository.SaveConsent("phone", agreed));
+    Assert.True(await repository.SaveConsent("phone", agreed with { AnsweredAt = now.AddSeconds(5) }));
+    Assert.True(await repository.SaveConsent("phone", changed));
+    Assert.False(await repository.SaveConsent("unknown", agreed));
+    Assert.Equal([changed, agreed], repository.GetClientData("phone")!.Consents);
+
+    await repository.DeleteClient("phone");
+
+    using var context = new ApplicationDBContext(options);
+    Assert.Empty(context.ClientConsents);
   }
 
   [Fact]

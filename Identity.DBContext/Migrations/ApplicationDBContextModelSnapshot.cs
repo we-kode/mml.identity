@@ -92,6 +92,57 @@ namespace Identity.DBContext.Migrations
                     b.ToTable("client_activity", "public");
                 });
 
+            modelBuilder.Entity("Identity.DBContext.Models.ClientConsent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answered_at");
+
+                    b.Property<string>("ApplicationId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("application_id");
+
+                    b.Property<bool>("FavoriteBackup")
+                        .HasColumnType("boolean")
+                        .HasColumnName("favorite_backup");
+
+                    b.Property<bool>("OnlineStatus")
+                        .HasColumnType("boolean")
+                        .HasColumnName("online_status");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<bool>("SettingsBackup")
+                        .HasColumnType("boolean")
+                        .HasColumnName("settings_backup");
+
+                    b.Property<bool>("Statistics")
+                        .HasColumnType("boolean")
+                        .HasColumnName("statistics");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_client_consent");
+
+                    b.HasIndex("ApplicationId")
+                        .HasDatabaseName("ix_client_consent_application_id");
+
+                    b.ToTable("client_consent", "public");
+                });
+
             modelBuilder.Entity("Identity.DBContext.Models.Group", b =>
                 {
                     b.Property<Guid>("Id")
@@ -755,6 +806,18 @@ namespace Identity.DBContext.Migrations
                         .HasConstraintName("fk_admin_setting_asp_net_users_user_id");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.ClientConsent", b =>
+                {
+                    b.HasOne("Identity.DBContext.Models.OpenIddictClientApplication", "Application")
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_client_consent_open_iddict_applications_application_id");
+
+                    b.Navigation("Application");
                 });
 
             modelBuilder.Entity("Identity.DBContext.Models.OpenIddictClientAuthorization", b =>

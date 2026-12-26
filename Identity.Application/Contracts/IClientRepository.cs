@@ -124,6 +124,15 @@ namespace Identity.Application.Contracts
     ClientData? GetClientData(string clientId);
 
     /// <summary>
+    /// Stores the answer of the client to the privacy consent, unless it equals the latest stored one. Only the latest
+    /// <see cref="ConsentLimits.MaxEntries"/> answers are kept.
+    /// </summary>
+    /// <param name="clientId">Id of the client.</param>
+    /// <param name="consent">The answer of the client.</param>
+    /// <returns>False, if the client does not exist.</returns>
+    Task<bool> SaveConsent(string clientId, ClientConsentData consent);
+
+    /// <summary>
     /// Loads the statistics of the registered clients.
     /// </summary>
     /// <param name="from">First UTC day of the range.</param>

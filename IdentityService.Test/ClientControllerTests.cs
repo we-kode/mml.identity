@@ -69,6 +69,50 @@ namespace IdentityService.Test
     }
 
     [Fact]
+    public async Task Consent_IsStoredForTheAuthenticatedClientOnly()
+    {
+      const string url = "/api/v2.0/identity/client/consent";
+      StringContent Answer(string answeredAt = "2026-12-26T10:00:00Z") => new($"{{\"version\": 1, \"onlineStatus\": true, \"favoriteBackup\": false, \"settingsBackup\": true, \"statistics\": false, \"answeredAt\": \"{answeredAt}\"}}", Encoding.UTF8, "application/json");
+      Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(url, Answer(), TestContext.Current.CancellationToken)).StatusCode);
+      using var anonymous = application.CreateClient();
+      Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync(url, Answer(), TestContext.Current.CancellationToken)).StatusCode);
+
+      using var scope = application.Services.CreateScope();
+      var repository = scope.ServiceProvider.GetRequiredService<IClientRepository>();
+      using var device = await CreateDevice(application, repository, "consentClient");
+
+      var incomplete = new StringContent("{\"version\": 1, \"onlineStatus\": true}", Encoding.UTF8, "application/json");
+      Assert.Equal(HttpStatusCode.BadRequest, (await device.PostAsync(url, incomplete, TestContext.Current.CancellationToken)).StatusCode);
+      Assert.Empty(repository.GetClientData("consentClient")!.Consents);
+
+      Assert.Equal(HttpStatusCode.NoContent, (await device.PostAsync(url, Answer("2999-01-01T00:00:00Z"), TestContext.Current.CancellationToken)).StatusCode);
+      var stored = Assert.Single(repository.GetClientData("consentClient")!.Consents);
+      Assert.Equal((1, true, false, true, false), (stored.Version, stored.OnlineStatus, stored.FavoriteBackup, stored.SettingsBackup, stored.Statistics));
+      Assert.Equal(stored.RecordedAt, stored.AnsweredAt);
+    }
+
+    // creates a registered device and returns a http client authenticated as this device
+    private static async Task<HttpClient> CreateDevice(WebApplicationFactory<Program> app, IClientRepository repository, string clientId)
+    {
+      var http = app.CreateClient();
+      http.DefaultRequestHeaders.Add("App-Key", "def");
+      using var rsa = RSA.Create();
+      await repository.CreateClient(clientId, "secret", Convert.ToBase64String(rsa.ExportRSAPublicKey()), "ads", "apple");
+      var signatureString = $"{{\"grant_type\":\"client_credentials\",\"client_id\":\"{clientId}\",\"client_secret\":\"secret\"}}";
+      var payload = new List<KeyValuePair<string, string>>
+      {
+        new("grant_type", "client_credentials"),
+        new("client_id", clientId),
+        new("client_secret", "secret"),
+        new("code_challenge", Convert.ToBase64String(rsa.SignData(Encoding.UTF8.GetBytes(signatureString), HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1)))
+      };
+      var response = await http.PostAsync("/api/v1.0/identity/connect/token", new FormUrlEncodedContent(payload), TestContext.Current.CancellationToken);
+      dynamic token = JObject.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+      http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (string)token.access_token);
+      return http;
+    }
+
+    [Fact]
     public async Task StatusHub_IsReachableBelowTheClientHubPath()
     {
       var result = await client.PostAsync("/hub/client/status/negotiate?negotiateVersion=1", null, TestContext.Current.CancellationToken);
@@ -263,23 +307,9 @@ namespace IdentityService.Test
     public async Task Test_ServerName(string? serverName, string? expected, string apiVersion)
     {
       var app = TestApplication.Build(serverName);
-      var http = app.CreateClient();
-      http.DefaultRequestHeaders.Add("App-Key", "def");
-
       using var scope = app.Services.CreateScope();
       var clientRepository = scope.ServiceProvider.GetRequiredService<IClientRepository>();
-      var rsa = RSA.Create();
-      await clientRepository.CreateClient("serverNameClient", "serverNameSecret", Convert.ToBase64String(rsa.ExportRSAPublicKey()), "ads", "apple");
-      var signatureString = "{\"grant_type\":\"client_credentials\",\"client_id\":\"serverNameClient\",\"client_secret\":\"serverNameSecret\"}";
-      var payload = new List<KeyValuePair<string, string>>
-      {
-        new("grant_type", "client_credentials"),
-        new("client_id", "serverNameClient"),
-        new("client_secret", "serverNameSecret"),
-        new("code_challenge", Convert.ToBase64String(rsa.SignData(Encoding.UTF8.GetBytes(signatureString), HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1)))
-      };
-      dynamic token = JObject.Parse(await (await http.PostAsync("/api/v1.0/identity/connect/token", new FormUrlEncodedContent(payload), TestContext.Current.CancellationToken)).Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-      http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (string)token.access_token);
+      using var http = await CreateDevice(app, clientRepository, "serverNameClient");
 
       dynamic registered = JObject.Parse(await http.GetStringAsync($"/api/v{apiVersion}/identity/client", TestContext.Current.CancellationToken));
       Assert.True((bool)registered.registered);

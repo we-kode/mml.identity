@@ -16,6 +16,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using ClientStatisticsLimits = Identity.Application.IdentityConstants.ClientStatisticsLimits;
+using ConsentLimits = Identity.Application.IdentityConstants.ConsentLimits;
 using DBGroup = Identity.DBContext.Models.Group;
 
 namespace Identity.Infrastructure
@@ -26,6 +27,8 @@ namespace Identity.Infrastructure
     OnlineClients onlineClients
     ) : IClientRepository
   {
+    private static readonly string[] IosDevices = ["iPhone", "iPad", "iPod"];
+
     public Clients ListClients(TagFilter tagFilter, string? filter, int skip, int take)
     {
       using var context = contextFactory();
@@ -92,6 +95,7 @@ namespace Identity.Infrastructure
 
       context.Tokens.RemoveRange(context.Tokens.Where(token => token.Application == client));
       context.Authorizations.RemoveRange(context.Authorizations.Where(authorization => authorization.Application == client));
+      context.ClientConsents.RemoveRange(context.ClientConsents.Where(consent => consent.ApplicationId == client.Id));
       context.Applications.Remove(client);
       context.OutboxMessages.Add(OutboxMessage.Create(new ClientStateUpdated(id)));
       if (IsDevice(client))
@@ -278,7 +282,56 @@ namespace Identity.Infrastructure
         client.DeviceIdentifier,
         client.RegistrationDate,
         client.LastTokenRefreshDate,
-        [.. client.Groups.Select(g => g.Name).Order()]);
+        [.. client.Groups.Select(g => g.Name).Order()],
+        [.. context.ClientConsents
+          .Where(c => c.ApplicationId == client.Id)
+          .OrderByDescending(c => c.Id)
+          .Select(c => new ClientConsentData(c.Version, c.OnlineStatus, c.FavoriteBackup, c.SettingsBackup, c.Statistics, c.AnsweredAt, c.RecordedAt))]);
+    }
+
+    public async Task<bool> SaveConsent(string clientId, ClientConsentData consent)
+    {
+      using var context = contextFactory();
+      var applicationId = await context.Applications
+        .Where(app => app.ClientId == clientId)
+        .Select(app => app.Id)
+        .FirstOrDefaultAsync()
+        .ConfigureAwait(false);
+      if (applicationId == null)
+      {
+        return false;
+      }
+
+      var stored = await context.ClientConsents
+        .Where(c => c.ApplicationId == applicationId)
+        .OrderByDescending(c => c.Id)
+        .ToListAsync()
+        .ConfigureAwait(false);
+      var latest = stored.FirstOrDefault();
+      if (latest != null
+        && latest.Version == consent.Version
+        && latest.OnlineStatus == consent.OnlineStatus
+        && latest.FavoriteBackup == consent.FavoriteBackup
+        && latest.SettingsBackup == consent.SettingsBackup
+        && latest.Statistics == consent.Statistics)
+      {
+        return true;
+      }
+
+      context.ClientConsents.RemoveRange(stored.Skip(ConsentLimits.MaxEntries - 1));
+      context.ClientConsents.Add(new ClientConsent
+      {
+        ApplicationId = applicationId,
+        Version = consent.Version,
+        OnlineStatus = consent.OnlineStatus,
+        FavoriteBackup = consent.FavoriteBackup,
+        SettingsBackup = consent.SettingsBackup,
+        Statistics = consent.Statistics,
+        AnsweredAt = consent.AnsweredAt,
+        RecordedAt = consent.RecordedAt,
+      });
+      await context.SaveChangesAsync().ConfigureAwait(false);
+      return true;
     }
 
     public ClientStatistics GetStatistics(DateOnly from, DateOnly to, DateTime now)
@@ -291,9 +344,15 @@ namespace Identity.Infrastructure
       var activeSince = now.AddDays(-ClientStatisticsLimits.ActiveDays);
       var active = devices.Count(app => app.LastTokenRefreshDate >= activeSince);
       // iOS reports the model as e.g. "iPhone14,2", Android as the model name.
-      var ios = devices.Count(app => app.DeviceIdentifier!.ToLower().StartsWith("iphone")
-        || app.DeviceIdentifier!.ToLower().StartsWith("ipad")
-        || app.DeviceIdentifier!.ToLower().StartsWith("ipod"));
+      var ios = devices
+        .Select(app => app.DeviceIdentifier)
+        .AsEnumerable()
+        .Count(device => IosDevices.Any(prefix => device.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
+      var sharing = devices.Count(app => context.ClientConsents
+        .Where(c => c.ApplicationId == app.Id)
+        .OrderByDescending(c => c.Id)
+        .Select(c => (bool?)c.Statistics)
+        .FirstOrDefault() != false);
       var countedSince = new[] { ClientActivityKind.DeletedByAdmin, ClientActivityKind.DeletedByClient, ClientActivityKind.Active }
         .Select(kind => context.ClientActivities.Where(a => a.Kind == (int)kind).Min(a => (DateOnly?)a.Day))
         .Min();
@@ -326,7 +385,7 @@ namespace Identity.Infrastructure
       }
 
       days.Reverse();
-      return new ClientStatistics(total, active, ClientStatisticsLimits.ActiveDays, countedSince, days, ios, total - ios);
+      return new ClientStatistics(total, active, ClientStatisticsLimits.ActiveDays, countedSince, days, ios, total - ios, sharing);
     }
 
     private static bool IsDevice(OpenIddictClientApplication client) => !string.IsNullOrWhiteSpace(client.DeviceIdentifier);
