@@ -7,9 +7,11 @@ using Identity.DBContext.Models;
 using Identity.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Moq;
+using Npgsql;
 using Messages.Events;
 using System;
 using System.Linq;
+using System.Threading;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Xunit;
@@ -173,7 +175,7 @@ public class SqlClientRepositoryTests
     var repository = CreateDeviceRepository(options, lastTokenRefresh: now.AddDays(-40));
     using (var context = new ApplicationDBContext(options))
     {
-      context.Applications.Add(new OpenIddictClientApplication { Id = "3", ClientId = "tablet", DeviceIdentifier = "tablet", Permissions = "[]", LastTokenRefreshDate = now.AddDays(-1) });
+      context.Applications.Add(new OpenIddictClientApplication { Id = "3", ClientId = "tablet", DeviceIdentifier = "iPad13,1", Permissions = "[]", LastTokenRefreshDate = now.AddDays(-1) });
       context.ClientActivities.AddRange(
         Activity(new DateOnly(2026, 12, 8), ClientActivityKind.Registered),
         Activity(new DateOnly(2026, 12, 8), ClientActivityKind.Registered),
@@ -187,6 +189,7 @@ public class SqlClientRepositoryTests
 
     Assert.Equal(2, statistics.Total);
     Assert.Equal(1, statistics.Active);
+    Assert.Equal((1, 1), (statistics.Ios, statistics.Android));
     Assert.Equal(new DateOnly(2026, 12, 9), statistics.CountedSince);
     Assert.Equal(
       [new ClientStatisticsDay(new DateOnly(2026, 12, 8), 2, 2, 0, 0, 0), new ClientStatisticsDay(new DateOnly(2026, 12, 9), 1, 0, 0, 1, 1)],
@@ -203,6 +206,41 @@ public class SqlClientRepositoryTests
     Assert.NotNull(data);
     Assert.Equal(("phone", "Phone", "phone"), (data.ClientId, data.DisplayName, data.DeviceIdentifier));
     Assert.Null(repository.GetClientData("unknown"));
+  }
+
+  [Fact]
+  public async Task Update_AssignsTheGroupAgain_WhenAConcurrentUpdateAssignedItFirst()
+  {
+    var options = CreateOptions();
+    var group = Guid.NewGuid();
+    using (var context = new ApplicationDBContext(options))
+    {
+      context.Applications.Add(new OpenIddictClientApplication { Id = "2", ClientId = "phone", DisplayName = "Phone", DeviceIdentifier = "phone", Permissions = "[]" });
+      context.Set<Identity.DBContext.Models.Group>().Add(new Identity.DBContext.Models.Group { Id = group, Name = "Family" });
+      context.SaveChanges();
+    }
+
+    var groups = new Mock<IGroupRepository>();
+    groups.Setup(g => g.GroupExists(group)).ReturnsAsync(true);
+    var contexts = 0;
+    var repository = new SqlClientRepository(
+      () => ++contexts == 1 ? new FailingOnceContext(options) : new ApplicationDBContext(options),
+      groups.Object,
+      new OnlineClients());
+
+    await repository.Update(new Client("phone", "Phone", "phone", [new Identity.Application.Models.Group(group, "Family", false)]));
+
+    using var check = new ApplicationDBContext(options);
+    var phone = check.Applications.Include(app => app.Groups).Single(app => app.ClientId == "phone");
+    Assert.Equal([group], phone.Groups.Select(g => g.Id));
+    Assert.Equal(2, contexts);
+  }
+
+  // fails like a concurrent update, which assigned the same group first
+  private sealed class FailingOnceContext(DbContextOptions<ApplicationDBContext> options) : ApplicationDBContext(options)
+  {
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+      throw new DbUpdateException("duplicate", new PostgresException("duplicate key", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation));
   }
 
   private static ClientActivity Activity(DateOnly day, ClientActivityKind kind) => new() { Day = day, Kind = (int)kind };

@@ -7,6 +7,8 @@ using Identity.DBContext;
 using Identity.DBContext.Models;
 using Messages.Events;
 using Microsoft.EntityFrameworkCore;
+
+using Npgsql;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -100,6 +102,19 @@ namespace Identity.Infrastructure
     }
 
     public async Task Update(Client client)
+    {
+      try
+      {
+        await TryUpdate(client).ConfigureAwait(false);
+      }
+      catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+      {
+        // a concurrent update assigned the same group meanwhile, so the groups are compared with the stored ones again
+        await TryUpdate(client).ConfigureAwait(false);
+      }
+    }
+
+    private async Task TryUpdate(Client client)
     {
       using var context = contextFactory();
 
@@ -275,6 +290,10 @@ namespace Identity.Infrastructure
       var total = devices.Count();
       var activeSince = now.AddDays(-ClientStatisticsLimits.ActiveDays);
       var active = devices.Count(app => app.LastTokenRefreshDate >= activeSince);
+      // iOS reports the model as e.g. "iPhone14,2", Android as the model name.
+      var ios = devices.Count(app => app.DeviceIdentifier!.ToLower().StartsWith("iphone")
+        || app.DeviceIdentifier!.ToLower().StartsWith("ipad")
+        || app.DeviceIdentifier!.ToLower().StartsWith("ipod"));
       var countedSince = new[] { ClientActivityKind.DeletedByAdmin, ClientActivityKind.DeletedByClient, ClientActivityKind.Active }
         .Select(kind => context.ClientActivities.Where(a => a.Kind == (int)kind).Min(a => (DateOnly?)a.Day))
         .Min();
@@ -307,7 +326,7 @@ namespace Identity.Infrastructure
       }
 
       days.Reverse();
-      return new ClientStatistics(total, active, ClientStatisticsLimits.ActiveDays, countedSince, days);
+      return new ClientStatistics(total, active, ClientStatisticsLimits.ActiveDays, countedSince, days, ios, total - ios);
     }
 
     private static bool IsDevice(OpenIddictClientApplication client) => !string.IsNullOrWhiteSpace(client.DeviceIdentifier);

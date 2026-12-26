@@ -11,4 +11,6 @@ namespace Identity.Application.Models;
 /// <param name="ActiveDays">Number of days, within a client has to use the app to be active.</param>
 /// <param name="CountedSince">First day, on which deletions and activities were counted, or null if none were counted yet.</param>
 /// <param name="Days">Numbers of the clients per day of the requested range.</param>
-public record ClientStatistics(int Total, int Active, int ActiveDays, DateOnly? CountedSince, IList<ClientStatisticsDay> Days);
+/// <param name="Ios">Number of registered clients on iOS or iPadOS.</param>
+/// <param name="Android">Number of registered clients on Android.</param>
+public record ClientStatistics(int Total, int Active, int ActiveDays, DateOnly? CountedSince, IList<ClientStatisticsDay> Days, int Ios = 0, int Android = 0);
