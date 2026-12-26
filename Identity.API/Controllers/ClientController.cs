@@ -192,6 +192,35 @@ namespace Identity.Controllers
     }
 
     /// <summary>
+    /// Stores the answer of the current authenticated client to the privacy consent. An answer equal to the latest one is not stored again.
+    /// </summary>
+    /// <param name="request">The answer of the client.</param>
+    /// <response code="400">If the answer is incomplete.</response>
+    /// <response code="404">If the client does not exist anymore.</response>
+    /// <response code="429">If the client sent its answer too often.</response>
+    [HttpPost("consent")]
+    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
+    [EnableRateLimiting(RateLimits.ClientConsent)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> Consent([FromBody] ConsentRequest request)
+    {
+      var now = DateTime.UtcNow;
+      var answeredAt = request.AnsweredAt!.Value.UtcDateTime;
+      var consent = new ClientConsentData(
+        request.Version,
+        request.OnlineStatus!.Value,
+        request.FavoriteBackup!.Value,
+        request.SettingsBackup!.Value,
+        request.Statistics!.Value,
+        answeredAt < now ? answeredAt : now,
+        now);
+      return await clientRepository.SaveConsent(HttpContext.User.GetClaim(Claims.Subject) ?? "", consent) ? NoContent() : NotFound();
+    }
+
+    /// <summary>
     /// Returns the statistics of the registered clients for the given range of UTC days.
     /// </summary>
     /// <param name="from">First day of the range.</param>

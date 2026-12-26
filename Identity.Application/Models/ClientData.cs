@@ -12,4 +12,5 @@ namespace Identity.Application.Models;
 /// <param name="RegistrationDate">The time the client was registered.</param>
 /// <param name="LastTokenRefreshDate">The last time the client requested a token.</param>
 /// <param name="Groups">Names of the groups the client is assigned to.</param>
-public record ClientData(string ClientId, string DisplayName, string DeviceIdentifier, DateTime RegistrationDate, DateTime LastTokenRefreshDate, IList<string> Groups);
+/// <param name="Consents">Answers of the client to the privacy consent, the latest first.</param>
+public record ClientData(string ClientId, string DisplayName, string DeviceIdentifier, DateTime RegistrationDate, DateTime LastTokenRefreshDate, IList<string> Groups, IList<ClientConsentData> Consents);
