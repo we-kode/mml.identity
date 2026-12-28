@@ -260,6 +260,8 @@ namespace IdentityService.Test
     [InlineData(Permissions.Records.View)]
     [InlineData(Permissions.Settings.Ai)]
     [InlineData(Permissions.Groups.Delete, Permissions.Groups.View)]
+    [InlineData(Permissions.Covers.Create, Permissions.Covers.View)]
+    [InlineData(Permissions.Genres.Create, Permissions.Genres.View)]
     [InlineData(Permissions.Share.Create, Permissions.Records.View)]
     [InlineData(Permissions.Clients.Statistics, Permissions.Statistics.View)]
     [InlineData(Permissions.Clients.Register, Permissions.Clients.View, Permissions.Clients.Edit, Permissions.Clients.AssignGroups, Permissions.Clients.Delete)]
