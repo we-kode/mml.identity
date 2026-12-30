@@ -1,4 +1,4 @@
-﻿using Identity.Application.Contracts;
+﻿using Identity.Application.Contracts.Devices;
 using System;
 using System.Threading.Tasks;
 

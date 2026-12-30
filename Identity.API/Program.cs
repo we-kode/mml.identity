@@ -3,7 +3,8 @@ using Asp.Versioning.ApiExplorer;
 using Autofac;
 using Autofac.Extensions.DependencyInjection;
 using Identity.Application.IdentityConstants;
-using Identity.Application.Services;
+using Identity.Application.Services.Administration;
+using Identity.Application.Services.Devices;
 using Identity.Application.Types;
 using Identity.Application.Utils;
 using Identity.Authorization;
@@ -13,7 +14,9 @@ using Identity.Extensions;
 using Identity.Filters;
 using Identity.Handlers;
 using Identity.HostedServices;
-using Identity.Infrastructure;
+using Identity.Infrastructure.Administration;
+using Identity.Infrastructure.ClientGroups;
+using Identity.Infrastructure.Devices;
 using Identity.Middleware;
 using Identity.Sockets;
 using Microsoft.AspNetCore.Builder;
@@ -361,7 +364,7 @@ async Task InitializeDatabase()
   }
 
   // Existing admins become superadmins on the update that introduces roles.
-  await serviceScope.ServiceProvider.GetRequiredService<Identity.Application.Contracts.IRoleRepository>().EnsureSuperadmin();
+  await serviceScope.ServiceProvider.GetRequiredService<Identity.Application.Contracts.Administration.IRoleRepository>().EnsureSuperadmin();
 
   // Create api clients if not exist
   var scopeManager = serviceScope.ServiceProvider.GetRequiredService<IOpenIddictScopeManager>();

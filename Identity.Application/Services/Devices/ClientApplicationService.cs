@@ -1,0 +1,32 @@
+﻿using Identity.Application.Contracts.Devices;
+using Identity.Application.Models.Devices;
+using PasswordGenerator;
+using System;
+using System.Threading.Tasks;
+
+namespace Identity.Application.Services.Devices
+{
+  public class ClientApplicationService(IClientRepository repository)
+  {
+    private const int secretLength = 101;
+
+    /// <summary>
+    /// Generates new client
+    /// </summary>
+    /// <param name="b64PublicKey">the public key of the new client as base64 string</param>
+    /// <param name="displayName">The name of the client which will be shown to admins.</param>
+    /// <param name="deviceIdentifier">An identification of the device the client belongs to, to differentiate between devices. E.g. the device name.</param>
+    /// <returns><see cref="ApplicationClient"/></returns>
+    public async Task<ApplicationClient?> CreateClient(string b64PublicKey, string displayName, string deviceIdentifier)
+    {
+      var secret = new Password(secretLength).Next();
+      var client = new ApplicationClient(Guid.NewGuid().ToString(), secret);
+      if (repository.ClientExists(client.ClientId))
+      {
+        return null;
+      }
+      await repository.CreateClient(client.ClientId, client.ClientSecret, b64PublicKey, displayName, deviceIdentifier).ConfigureAwait(false);
+      return client;
+    }
+  }
+}

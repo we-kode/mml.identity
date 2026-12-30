@@ -1,4 +1,4 @@
-using Identity.Application.Types;
+using Identity.Application.Types.Administration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 

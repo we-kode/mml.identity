@@ -1,4 +1,4 @@
-﻿using Identity.Application.Contracts;
+﻿using Identity.Application.Contracts.Administration;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 

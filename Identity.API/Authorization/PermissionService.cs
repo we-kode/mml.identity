@@ -1,6 +1,6 @@
-using Identity.Application.Contracts;
+using Identity.Application.Contracts.Administration;
 using Identity.Application.IdentityConstants;
-using Identity.Application.Models;
+using Identity.Application.Models.Administration;
 using OpenIddict.Abstractions;
 using System.Security.Claims;
 using System.Threading.Tasks;

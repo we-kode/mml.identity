@@ -1,8 +1,11 @@
 ﻿using Autofac;
 using Autofac.Extensions.DependencyInjection;
-using Identity.Application.Services;
+using Identity.Application.Services.Administration;
+using Identity.Application.Services.Devices;
 using Identity.DBContext;
-using Identity.Infrastructure;
+using Identity.Infrastructure.Administration;
+using Identity.Infrastructure.ClientGroups;
+using Identity.Infrastructure.Devices;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
