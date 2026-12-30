@@ -18,206 +18,205 @@ using System.Text;
 using System.Threading.Tasks;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
-namespace Identity.Controllers.Authentication
+namespace Identity.Controllers.Authentication;
+
+[Route("/api/v{version:apiVersion}/identity/connect")]
+[ApiController]
+[ApiVersion("1.0")]
+public class AuthenticationController(IIdentityRepository identityRepository, IClientRepository clientRepository, ApplicationService applicationService) : Controller
 {
-  [Route("/api/v{version:apiVersion}/identity/connect")]
-  [ApiController]
-  [ApiVersion("1.0")]
-  public class AuthenticationController(IIdentityRepository identityRepository, IClientRepository clientRepository, ApplicationService applicationService) : Controller
+
+  /// <summary>
+  /// Handles the authentication attempts of one user
+  /// </summary>
+  /// <returns>The bearer token on successful signin.</returns>
+  /// <response code="401">If authorization fails.</response>
+  [HttpPost("token")]
+  [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+  [Consumes("application/x-www-form-urlencoded")]
+  public async Task<IActionResult> Exchange()
   {
-
-    /// <summary>
-    /// Handles the authentication attempts of one user
-    /// </summary>
-    /// <returns>The bearer token on successful signin.</returns>
-    /// <response code="401">If authorization fails.</response>
-    [HttpPost("token")]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [Consumes("application/x-www-form-urlencoded")]
-    public async Task<IActionResult> Exchange()
+    var request = HttpContext.GetOpenIddictServerRequest() ?? throw new InvalidOperationException();
+    if (request.IsPasswordGrantType())
     {
-      var request = HttpContext.GetOpenIddictServerRequest() ?? throw new InvalidOperationException();
-      if (request.IsPasswordGrantType())
+      if (string.IsNullOrEmpty(request.Username) || string.IsNullOrEmpty(request.Password))
       {
-        if (string.IsNullOrEmpty(request.Username) || string.IsNullOrEmpty(request.Password))
-        {
-          return Unauthorized();
-        }
-
-        // login user and return token
-        if (!await identityRepository.Validate(request.Username, request.Password))
-        {
-          return Unauthorized();
-        }
-
-        var user = await identityRepository.GetUser(request.Username).ConfigureAwait(false);
-
-        var identity = new ClaimsIdentity(
-            OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
-            Claims.Name,
-            Claims.Role);
-
-        identity.SetClaim(Claims.Subject, user.Id.ToString());
-        identity.SetClaim(Claims.Name, user.Name);
-        if (user.IsAdmin)
-        {
-          identity.SetClaim(Claims.Role, Roles.Admin);
-        }
-        var claimsPrincipal = new ClaimsPrincipal(identity);
-        claimsPrincipal.SetScopes(request.GetScopes());
-        claimsPrincipal.SetResources($"{Application.IdentityConstants.Scopes.MediaService}/{Env.INSTANCE.ToLower()}", $"{Application.IdentityConstants.Scopes.IdentityService}/{Env.INSTANCE.ToLower()}");
-        claimsPrincipal.SetDestinations(static claim => claim.Type switch
-        {
-          // Allow the "name" claim to be stored in both the access and identity tokens
-          // when the "profile" scope was granted (by calling principal.SetScopes(...)).
-          Claims.Name when claim.Subject!.HasScope(OpenIddictConstants.Scopes.Profile)
-              => [Destinations.AccessToken, Destinations.IdentityToken],
-
-          // Otherwise, only store the claim in the access tokens.
-          _ => [Destinations.AccessToken]
-        });
-
-        var sessionId = await applicationService.CreateSession(claimsPrincipal, request.ClientId, (string?)request.GetParameter(ApplicationService.DeviceInfo)).ConfigureAwait(false);
-        if (sessionId != null)
-        {
-          claimsPrincipal.SetAuthorizationId(sessionId);
-        }
-
-        return SignIn(claimsPrincipal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        return Unauthorized();
       }
 
-      if (request.IsRefreshTokenGrantType())
+      // login user and return token
+      if (!await identityRepository.Validate(request.Username, request.Password))
       {
-        // return refreshed token, if refresh token is valid. else unauthorized
-        var principal = (await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal
-                ?? throw new InvalidOperationException();
-        var userId = principal.GetClaim(Claims.Subject)
-                ?? throw new InvalidOperationException();
-
-        if (!await identityRepository.UserExists(long.Parse(userId)).ConfigureAwait(false))
-        {
-          return Unauthorized();
-        }
-
-        if (!await identityRepository.IsActive(long.Parse(userId)).ConfigureAwait(false))
-        {
-          return Unauthorized();
-        }
-
-        // Returning a SignInResult will ask OpenIddict to issue the appropriate access/identity tokens.
-        return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        return Unauthorized();
       }
 
-      if (request.IsClientCredentialsGrantType())
+      var user = await identityRepository.GetUser(request.Username).ConfigureAwait(false);
+
+      var identity = new ClaimsIdentity(
+          OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
+          Claims.Name,
+          Claims.Role);
+
+      identity.SetClaim(Claims.Subject, user.Id.ToString());
+      identity.SetClaim(Claims.Name, user.Name);
+      if (user.IsAdmin)
       {
-        var client = new ClaimsIdentity(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, null, Claims.Role);
-        client.SetClaim(Claims.Subject, request.ClientId!);
+        identity.SetClaim(Claims.Role, Roles.Admin);
+      }
+      var claimsPrincipal = new ClaimsPrincipal(identity);
+      claimsPrincipal.SetScopes(request.GetScopes());
+      claimsPrincipal.SetResources($"{Application.IdentityConstants.Scopes.MediaService}/{Env.INSTANCE.ToLower()}", $"{Application.IdentityConstants.Scopes.IdentityService}/{Env.INSTANCE.ToLower()}");
+      claimsPrincipal.SetDestinations(static claim => claim.Type switch
+      {
+        // Allow the "name" claim to be stored in both the access and identity tokens
+        // when the "profile" scope was granted (by calling principal.SetScopes(...)).
+        Claims.Name when claim.Subject!.HasScope(OpenIddictConstants.Scopes.Profile)
+            => [Destinations.AccessToken, Destinations.IdentityToken],
 
-        if (!clientRepository.IsApiClient(request.ClientId!, request.ClientSecret ?? string.Empty))
-        {
-          if (string.IsNullOrEmpty(request.CodeChallenge))
-          {
-            return Unauthorized();
-          }
+        // Otherwise, only store the claim in the access tokens.
+        _ => [Destinations.AccessToken]
+      });
 
-          // check if signature is valid with public key saved for client id
-          var pubKeyStringB64 = clientRepository.GetPublicKey(request.ClientId!);
-          if (string.IsNullOrEmpty(pubKeyStringB64))
-          {
-            return Unauthorized();
-          }
-
-          /*
-           * signature must be made over the following string to be marked as valid
-           * { "clientId" : "<id of client>", "clientSecret" : "<secret of client>", "grant_type" : "client_credentials" }
-           */
-          var content = $"{{\"grant_type\":\"client_credentials\",\"client_id\":\"{request.ClientId}\",\"client_secret\":\"{request.ClientSecret}\"}}";
-          if (!IsValidSignature(content, request.CodeChallenge, pubKeyStringB64))
-          {
-            return Unauthorized();
-          }
-        }
-
-        client.SetClaim(Claims.Role, Roles.Client);
-
-        var claimsPrincipal = new ClaimsPrincipal(client);
-        claimsPrincipal.SetScopes(request.GetScopes());
-        claimsPrincipal.SetResources($"{Application.IdentityConstants.Scopes.MediaService}/{Env.INSTANCE.ToLower()}", $"{Application.IdentityConstants.Scopes.IdentityService}/{Env.INSTANCE.ToLower()}");
-        claimsPrincipal.SetDestinations(static claim => claim.Type switch
-        {
-          // Allow the "name" claim to be stored in both the access and identity tokens
-          // when the "profile" scope was granted (by calling principal.SetScopes(...)).
-          Claims.Name when claim.Subject!.HasScope(OpenIddictConstants.Scopes.Profile)
-              => [Destinations.AccessToken, Destinations.IdentityToken],
-
-          // Otherwise, only store the claim in the access tokens.
-          _ => [Destinations.AccessToken]
-        });
-
-        clientRepository.UpdateTokenRequestDate(request.ClientId!);
-        return SignIn(claimsPrincipal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+      var sessionId = await applicationService.CreateSession(claimsPrincipal, request.ClientId, (string?)request.GetParameter(ApplicationService.DeviceInfo)).ConfigureAwait(false);
+      if (sessionId != null)
+      {
+        claimsPrincipal.SetAuthorizationId(sessionId);
       }
 
-      return Unauthorized();
+      return SignIn(claimsPrincipal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    private static bool IsValidSignature(string content, string signature, string publicKey)
+    if (request.IsRefreshTokenGrantType())
     {
-      try
+      // return refreshed token, if refresh token is valid. else unauthorized
+      var principal = (await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal
+              ?? throw new InvalidOperationException();
+      var userId = principal.GetClaim(Claims.Subject)
+              ?? throw new InvalidOperationException();
+
+      if (!await identityRepository.UserExists(long.Parse(userId)).ConfigureAwait(false))
       {
-        using var rsa = RSA.Create();
-        rsa.ImportRSAPublicKey(Convert.FromBase64String(publicKey), out int _);
-        return rsa.VerifyData(Encoding.UTF8.GetBytes(content), Convert.FromBase64String(signature), HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1);
+        return Unauthorized();
       }
-      catch (FormatException)
+
+      if (!await identityRepository.IsActive(long.Parse(userId)).ConfigureAwait(false))
       {
-        return false;
+        return Unauthorized();
       }
+
+      // Returning a SignInResult will ask OpenIddict to issue the appropriate access/identity tokens.
+      return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    /// <summary>
-    /// Returns user info
-    /// </summary>
-    /// <returns><see cref="User"/></returns>
-    [HttpGet("userinfo")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-    public async Task<IActionResult> UserInfo()
+    if (request.IsClientCredentialsGrantType())
     {
-      var userIdClaim = HttpContext.User.GetClaim(Claims.Subject);
-      if (!long.TryParse(userIdClaim, out var userId) || !await identityRepository.UserExists(userId))
+      var client = new ClaimsIdentity(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme, null, Claims.Role);
+      client.SetClaim(Claims.Subject, request.ClientId!);
+
+      if (!clientRepository.IsApiClient(request.ClientId!, request.ClientSecret ?? string.Empty))
       {
-        return BadRequest();
+        if (string.IsNullOrEmpty(request.CodeChallenge))
+        {
+          return Unauthorized();
+        }
+
+        // check if signature is valid with public key saved for client id
+        var pubKeyStringB64 = clientRepository.GetPublicKey(request.ClientId!);
+        if (string.IsNullOrEmpty(pubKeyStringB64))
+        {
+          return Unauthorized();
+        }
+
+        /*
+         * signature must be made over the following string to be marked as valid
+         * { "clientId" : "<id of client>", "clientSecret" : "<secret of client>", "grant_type" : "client_credentials" }
+         */
+        var content = $"{{\"grant_type\":\"client_credentials\",\"client_id\":\"{request.ClientId}\",\"client_secret\":\"{request.ClientSecret}\"}}";
+        if (!IsValidSignature(content, request.CodeChallenge, pubKeyStringB64))
+        {
+          return Unauthorized();
+        }
       }
 
-      var user = await identityRepository.GetUser(userId).ConfigureAwait(false);
-      return Ok(user);
+      client.SetClaim(Claims.Role, Roles.Client);
+
+      var claimsPrincipal = new ClaimsPrincipal(client);
+      claimsPrincipal.SetScopes(request.GetScopes());
+      claimsPrincipal.SetResources($"{Application.IdentityConstants.Scopes.MediaService}/{Env.INSTANCE.ToLower()}", $"{Application.IdentityConstants.Scopes.IdentityService}/{Env.INSTANCE.ToLower()}");
+      claimsPrincipal.SetDestinations(static claim => claim.Type switch
+      {
+        // Allow the "name" claim to be stored in both the access and identity tokens
+        // when the "profile" scope was granted (by calling principal.SetScopes(...)).
+        Claims.Name when claim.Subject!.HasScope(OpenIddictConstants.Scopes.Profile)
+            => [Destinations.AccessToken, Destinations.IdentityToken],
+
+        // Otherwise, only store the claim in the access tokens.
+        _ => [Destinations.AccessToken]
+      });
+
+      clientRepository.UpdateTokenRequestDate(request.ClientId!);
+      return SignIn(claimsPrincipal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    /// <summary>
-    /// Logs out the current user by ending the session of the current request.
-    /// </summary>
-    /// <returns></returns>
-    [HttpPost("logout")]
-    [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-    public async Task<IActionResult> Logout()
+    return Unauthorized();
+  }
+
+  private static bool IsValidSignature(string content, string signature, string publicKey)
+  {
+    try
     {
-      var userIdClaim = HttpContext.User.GetClaim(Claims.Subject);
-      if (!long.TryParse(userIdClaim, out var userId) || !await identityRepository.UserExists(userId))
-      {
-        return SignOut(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-      }
+      using var rsa = RSA.Create();
+      rsa.ImportRSAPublicKey(Convert.FromBase64String(publicKey), out int _);
+      return rsa.VerifyData(Encoding.UTF8.GetBytes(content), Convert.FromBase64String(signature), HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1);
+    }
+    catch (FormatException)
+    {
+      return false;
+    }
+  }
 
-      var sessionId = HttpContext.User.GetAuthorizationId();
-      if (string.IsNullOrEmpty(sessionId))
-      {
-        await applicationService.RevokeTokens(userId).ConfigureAwait(false);
-      }
-      else
-      {
-        await applicationService.RevokeSession(userId, sessionId).ConfigureAwait(false);
-      }
+  /// <summary>
+  /// Returns user info
+  /// </summary>
+  /// <returns><see cref="User"/></returns>
+  [HttpGet("userinfo")]
+  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  public async Task<IActionResult> UserInfo()
+  {
+    var userIdClaim = HttpContext.User.GetClaim(Claims.Subject);
+    if (!long.TryParse(userIdClaim, out var userId) || !await identityRepository.UserExists(userId))
+    {
+      return BadRequest();
+    }
 
+    var user = await identityRepository.GetUser(userId).ConfigureAwait(false);
+    return Ok(user);
+  }
+
+  /// <summary>
+  /// Logs out the current user by ending the session of the current request.
+  /// </summary>
+  /// <returns></returns>
+  [HttpPost("logout")]
+  [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
+  public async Task<IActionResult> Logout()
+  {
+    var userIdClaim = HttpContext.User.GetClaim(Claims.Subject);
+    if (!long.TryParse(userIdClaim, out var userId) || !await identityRepository.UserExists(userId))
+    {
       return SignOut(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
+
+    var sessionId = HttpContext.User.GetAuthorizationId();
+    if (string.IsNullOrEmpty(sessionId))
+    {
+      await applicationService.RevokeTokens(userId).ConfigureAwait(false);
+    }
+    else
+    {
+      await applicationService.RevokeSession(userId, sessionId).ConfigureAwait(false);
+    }
+
+    return SignOut(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
   }
 }

@@ -1,48 +1,47 @@
-namespace Identity.Application.Types.Administration
+namespace Identity.Application.Types.Administration;
+
+/// <summary>
+/// Result of a change to admins or roles that is subject to the superadmin rules.
+/// </summary>
+public enum AdminChangeResult
 {
   /// <summary>
-  /// Result of a change to admins or roles that is subject to the superadmin rules.
+  /// The change is allowed or was applied.
   /// </summary>
-  public enum AdminChangeResult
-  {
-    /// <summary>
-    /// The change is allowed or was applied.
-    /// </summary>
-    Success,
+  Success,
 
-    /// <summary>
-    /// The admin or role does not exist.
-    /// </summary>
-    NotFound,
+  /// <summary>
+  /// The admin or role does not exist.
+  /// </summary>
+  NotFound,
 
-    /// <summary>
-    /// Admins cannot delete their own account.
-    /// </summary>
-    SelfDelete,
+  /// <summary>
+  /// Admins cannot delete their own account.
+  /// </summary>
+  SelfDelete,
 
-    /// <summary>
-    /// Admins cannot change their own roles, only superadmins can change the permissions of a role they have.
-    /// </summary>
-    OwnRoles,
+  /// <summary>
+  /// Admins cannot change their own roles, only superadmins can change the permissions of a role they have.
+  /// </summary>
+  OwnRoles,
 
-    /// <summary>
-    /// The change would remove the last superadmin.
-    /// </summary>
-    LastSuperadmin,
+  /// <summary>
+  /// The change would remove the last superadmin.
+  /// </summary>
+  LastSuperadmin,
 
-    /// <summary>
-    /// Only superadmins can grant full access or change admins and roles with full access.
-    /// </summary>
-    SuperadminRequired,
+  /// <summary>
+  /// Only superadmins can grant full access or change admins and roles with full access.
+  /// </summary>
+  SuperadminRequired,
 
-    /// <summary>
-    /// The superadmin role can neither be changed nor deleted.
-    /// </summary>
-    RoleProtected,
+  /// <summary>
+  /// The superadmin role can neither be changed nor deleted.
+  /// </summary>
+  RoleProtected,
 
-    /// <summary>
-    /// A role to be assigned does not exist.
-    /// </summary>
-    InvalidRole,
-  }
+  /// <summary>
+  /// A role to be assigned does not exist.
+  /// </summary>
+  InvalidRole,
 }

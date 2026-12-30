@@ -2,18 +2,17 @@
 using Microsoft.EntityFrameworkCore.Design;
 using System.Reflection;
 
-namespace Identity.DBContext
+namespace Identity.DBContext;
+
+public class ApplicatioDBContextFactory : IDesignTimeDbContextFactory<ApplicationDBContext>
 {
-  public class ApplicatioDBContextFactory : IDesignTimeDbContextFactory<ApplicationDBContext>
+  private const string _DesignTimeConnectionString = "DBServer";
+
+  public ApplicationDBContext CreateDbContext(string[] args)
   {
-    private const string _DesignTimeConnectionString = "DBServer";
+    var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
+    optionsBuilder.UseNpgsql(_DesignTimeConnectionString, options => options.MigrationsAssembly(typeof(ApplicationDBContext).GetTypeInfo().Assembly.GetName().Name));
 
-    public ApplicationDBContext CreateDbContext(string[] args)
-    {
-      var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
-      optionsBuilder.UseNpgsql(_DesignTimeConnectionString, options => options.MigrationsAssembly(typeof(ApplicationDBContext).GetTypeInfo().Assembly.GetName().Name));
-
-      return new ApplicationDBContext(optionsBuilder.Options);
-    }
+    return new ApplicationDBContext(optionsBuilder.Options);
   }
 }

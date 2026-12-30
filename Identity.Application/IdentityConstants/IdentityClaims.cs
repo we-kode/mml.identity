@@ -1,13 +1,12 @@
-namespace Identity.Application.IdentityConstants
+namespace Identity.Application.IdentityConstants;
+
+/// <summary>
+/// All available claims.
+/// </summary>
+public static class IdentityClaims
 {
   /// <summary>
-  /// All available claims.
+  /// Client group claim.
   /// </summary>
-  public static class IdentityClaims
-  {
-    /// <summary>
-    /// Client group claim.
-    /// </summary>
-    public const string ClientGroup = "ClientGroup";
-  }
+  public const string ClientGroup = "ClientGroup";
 }

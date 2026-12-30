@@ -1,29 +1,28 @@
-﻿namespace Identity.Application.Models.Devices
+﻿namespace Identity.Application.Models.Devices;
+
+/// <summary>
+/// Represents an application client, which is just created.
+/// </summary>
+public class ApplicationClient
 {
   /// <summary>
-  /// Represents an application client, which is just created.
+  /// the client id
   /// </summary>
-  public class ApplicationClient
+  public string ClientId { get; set; }
+
+  /// <summary>
+  /// client secret
+  /// </summary>
+  public string ClientSecret { get; set; }
+
+  /// <summary>
+  /// Inits client
+  /// </summary>
+  /// <param name="clientId"></param>
+  /// <param name="clientSecret"></param>
+  public ApplicationClient(string clientId, string clientSecret)
   {
-    /// <summary>
-    /// the client id
-    /// </summary>
-    public string ClientId { get; set; }
-
-    /// <summary>
-    /// client secret
-    /// </summary>
-    public string ClientSecret { get; set; }
-
-    /// <summary>
-    /// Inits client
-    /// </summary>
-    /// <param name="clientId"></param>
-    /// <param name="clientSecret"></param>
-    public ApplicationClient(string clientId, string clientSecret)
-    {
-      ClientId = clientId;
-      ClientSecret = clientSecret;
-    }
+    ClientId = clientId;
+    ClientSecret = clientSecret;
   }
 }

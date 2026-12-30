@@ -17,68 +17,67 @@ using ScottBrady91.AspNetCore.Identity;
 using System;
 using System.Threading.Tasks;
 
-namespace Identity.CLI
+namespace Identity.CLI;
+
+public class Program
 {
-  public class Program
+  public static async Task Main(string[] args)
   {
-    public static async Task Main(string[] args)
-    {
-      var configBuilder = new ConfigurationBuilder()
-        .AddJsonFile("/configs/appsettings.json", true, true);
-      var config = configBuilder.Build();
+    var configBuilder = new ConfigurationBuilder()
+      .AddJsonFile("/configs/appsettings.json", true, true);
+    var config = configBuilder.Build();
 
-      await Host.CreateDefaultBuilder(args)
-          .ConfigureAppConfiguration(c => configBuilder.Build())
-          .UseServiceProviderFactory(new AutofacServiceProviderFactory())
-          .ConfigureServices((hostContext, services) =>
+    await Host.CreateDefaultBuilder(args)
+        .ConfigureAppConfiguration(c => configBuilder.Build())
+        .UseServiceProviderFactory(new AutofacServiceProviderFactory())
+        .ConfigureServices((hostContext, services) =>
+        {
+          services.AddLogging(cfg =>
           {
-            services.AddLogging(cfg =>
-            {
-              cfg.ClearProviders();
-            });
-            services.AddHostedService<ConsoleHostedService>();
-            services.AddDbContext<ApplicationDBContext>(options =>
-            {
-              options.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
-            });
-            services.AddIdentity<IdentityUser<long>, IdentityRole<long>>(options =>
-            {
-              options.Password.RequiredLength = 12;
-              options.Password.RequireNonAlphanumeric = false;
-              options.Password.RequireDigit = false;
-              options.Password.RequireLowercase = false;
-              options.Password.RequireUppercase = false;
-              options.ClaimsIdentity.EmailClaimType = OpenIddictConstants.Claims.Email;
-              options.ClaimsIdentity.UserIdClaimType = OpenIddictConstants.Claims.Subject;
-              options.ClaimsIdentity.RoleClaimType = OpenIddictConstants.Claims.Role;
-            })
-                .AddEntityFrameworkStores<ApplicationDBContext>()
-                .AddDefaultTokenProviders();
-          })
-          .ConfigureContainer<ContainerBuilder>((context, cBuilder) =>
+            cfg.ClearProviders();
+          });
+          services.AddHostedService<ConsoleHostedService>();
+          services.AddDbContext<ApplicationDBContext>(options =>
           {
-            cBuilder.RegisterType<ApplicationService>();
-            cBuilder.RegisterType<OnlineClients>().SingleInstance();
-            cBuilder.RegisterType<BCryptPasswordHasher<IdentityUser<long>>>().AsImplementedInterfaces();
-
-            cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
-            cBuilder.RegisterType<SqlIdentityRepository>().AsImplementedInterfaces();
-            cBuilder.RegisterType<SqlRoleRepository>().AsImplementedInterfaces();
-            cBuilder.RegisterType<SqlClientRepository>().AsImplementedInterfaces();
-
-            ApplicationDBContext factory()
-            {
-              var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
-              optionsBuilder.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
-              return new ApplicationDBContext(optionsBuilder.Options);
-            }
-
-            cBuilder.RegisterInstance(factory);
-
-            cBuilder.RegisterInstance(factory);
+            options.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
+          });
+          services.AddIdentity<IdentityUser<long>, IdentityRole<long>>(options =>
+          {
+            options.Password.RequiredLength = 12;
+            options.Password.RequireNonAlphanumeric = false;
+            options.Password.RequireDigit = false;
+            options.Password.RequireLowercase = false;
+            options.Password.RequireUppercase = false;
+            options.ClaimsIdentity.EmailClaimType = OpenIddictConstants.Claims.Email;
+            options.ClaimsIdentity.UserIdClaimType = OpenIddictConstants.Claims.Subject;
+            options.ClaimsIdentity.RoleClaimType = OpenIddictConstants.Claims.Role;
           })
-          .RunConsoleAsync()
-          .ConfigureAwait(false);
-    }
+              .AddEntityFrameworkStores<ApplicationDBContext>()
+              .AddDefaultTokenProviders();
+        })
+        .ConfigureContainer<ContainerBuilder>((context, cBuilder) =>
+        {
+          cBuilder.RegisterType<ApplicationService>();
+          cBuilder.RegisterType<OnlineClients>().SingleInstance();
+          cBuilder.RegisterType<BCryptPasswordHasher<IdentityUser<long>>>().AsImplementedInterfaces();
+
+          cBuilder.RegisterType<SqlGroupRepository>().AsImplementedInterfaces();
+          cBuilder.RegisterType<SqlIdentityRepository>().AsImplementedInterfaces();
+          cBuilder.RegisterType<SqlRoleRepository>().AsImplementedInterfaces();
+          cBuilder.RegisterType<SqlClientRepository>().AsImplementedInterfaces();
+
+          ApplicationDBContext factory()
+          {
+            var optionsBuilder = new DbContextOptionsBuilder<ApplicationDBContext>();
+            optionsBuilder.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
+            return new ApplicationDBContext(optionsBuilder.Options);
+          }
+
+          cBuilder.RegisterInstance(factory);
+
+          cBuilder.RegisterInstance(factory);
+        })
+        .RunConsoleAsync()
+        .ConfigureAwait(false);
   }
 }

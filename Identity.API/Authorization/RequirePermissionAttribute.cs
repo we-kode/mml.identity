@@ -2,32 +2,31 @@ using Microsoft.AspNetCore.Authorization;
 using OpenIddict.Validation.AspNetCore;
 using System.Collections.Generic;
 
-namespace Identity.Authorization
+namespace Identity.Authorization;
+
+/// <summary>
+/// Allows access only to admins who have at least one of the given permissions.
+/// </summary>
+public class RequirePermissionAttribute : AuthorizeAttribute, IAuthorizationRequirementData
 {
   /// <summary>
-  /// Allows access only to admins who have at least one of the given permissions.
+  /// Creates the attribute.
   /// </summary>
-  public class RequirePermissionAttribute : AuthorizeAttribute, IAuthorizationRequirementData
+  /// <param name="anyOf">Permissions of which at least one is required.</param>
+  public RequirePermissionAttribute(params string[] anyOf) : base(Application.IdentityConstants.Roles.Admin)
   {
-    /// <summary>
-    /// Creates the attribute.
-    /// </summary>
-    /// <param name="anyOf">Permissions of which at least one is required.</param>
-    public RequirePermissionAttribute(params string[] anyOf) : base(Application.IdentityConstants.Roles.Admin)
-    {
-      AnyOf = anyOf;
-      AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
-    }
+    AnyOf = anyOf;
+    AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
+  }
 
-    /// <summary>
-    /// Permissions of which at least one is required.
-    /// </summary>
-    public string[] AnyOf { get; }
+  /// <summary>
+  /// Permissions of which at least one is required.
+  /// </summary>
+  public string[] AnyOf { get; }
 
-    /// <inheritdoc/>
-    public IEnumerable<IAuthorizationRequirement> GetRequirements()
-    {
-      yield return new PermissionRequirement(AnyOf);
-    }
+  /// <inheritdoc/>
+  public IEnumerable<IAuthorizationRequirement> GetRequirements()
+  {
+    yield return new PermissionRequirement(AnyOf);
   }
 }
