@@ -42,6 +42,11 @@ public class User(long id, string name, bool isAdmin, bool isConfirmed, bool isD
   public bool IsDeletable { get; set; } = isDeletable;
 
   /// <summary>
+  /// Determines if the acting admin may reset the password. Null, if it was not checked, e.g. in lists.
+  /// </summary>
+  public bool? CanResetPassword { get; set; }
+
+  /// <summary>
   /// Roles assigned to the user
   /// </summary>
   public IList<RoleReference> Roles { get; } = roles ?? [];

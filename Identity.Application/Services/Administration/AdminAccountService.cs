@@ -4,6 +4,7 @@ using Identity.Application.Models.Administration;
 using Identity.Application.Types.Administration;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 
 namespace Identity.Application.Services.Administration;
@@ -17,6 +18,11 @@ public class AdminAccountService(
   AdminRoleService roleService,
   SessionService sessions)
 {
+  private const int OneTimePasswordLength = 16;
+
+  // letters and digits, which cannot be mistaken for each other when the password is passed on
+  private const string OneTimePasswordCharacters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+
   /// <summary>
   /// Loads a list of admins and marks those, which may be deleted by the acting admin.
   /// </summary>
@@ -37,6 +43,20 @@ public class AdminAccountService(
     }
 
     return users;
+  }
+
+  /// <summary>
+  /// Loads an admin and marks whether the acting admin may reset the password.
+  /// </summary>
+  /// <param name="actorUserId">Id of the admin who loads the account.</param>
+  /// <param name="actor">Permissions of the admin who loads the account.</param>
+  /// <param name="id">Id of the admin to be loaded.</param>
+  /// <returns>The admin.</returns>
+  public async Task<User> Get(long actorUserId, AdminPermissions actor, long id)
+  {
+    var user = await identityRepository.GetUser(id).ConfigureAwait(false);
+    user.CanResetPassword = await roleService.CanResetPassword(actorUserId, actor, id).ConfigureAwait(false) == AdminChangeResult.Success;
+    return user;
   }
 
   /// <summary>
@@ -77,19 +97,29 @@ public class AdminAccountService(
   public async Task<AdminChangeResult> Update(long actorUserId, AdminPermissions actor, long id, string name, string? password, IList<long>? roleIds)
   {
     var current = await identityRepository.GetUser(id).ConfigureAwait(false);
-    var changesUser = current.Name != name || !string.IsNullOrEmpty(password);
+    var changesName = current.Name != name;
+    var changesPassword = !string.IsNullOrEmpty(password);
     var changesRoles = roleIds != null && !roleIds.ToHashSet().SetEquals(current.Roles.Select(r => r.Id));
-    if ((changesUser && !actor.HasAny(Permissions.Admins.Edit)) || (changesRoles && !actor.HasAny(Permissions.Admins.AssignRoles)))
+    if ((changesName && !actor.HasAny(Permissions.Admins.Edit)) || (changesRoles && !actor.HasAny(Permissions.Admins.AssignRoles)))
     {
       return AdminChangeResult.Forbidden;
     }
 
-    if ((changesUser || changesRoles) && id != actorUserId)
+    if ((changesName || changesRoles) && id != actorUserId)
     {
       var manage = await roleService.CanManage(actor, id).ConfigureAwait(false);
       if (manage != AdminChangeResult.Success)
       {
         return manage;
+      }
+    }
+
+    if (changesPassword)
+    {
+      var reset = await roleService.CanResetPassword(actorUserId, actor, id).ConfigureAwait(false);
+      if (reset != AdminChangeResult.Success)
+      {
+        return reset;
       }
     }
 
@@ -107,17 +137,38 @@ public class AdminAccountService(
       }
     }
 
-    if (changesUser)
+    if (changesName)
     {
       await identityRepository.UpdateUserName(id, name).ConfigureAwait(false);
-      if (!string.IsNullOrEmpty(password))
-      {
-        await identityRepository.ResetPassword(id, password).ConfigureAwait(false);
-        await sessions.RevokeTokens(id).ConfigureAwait(false);
-      }
+    }
+
+    if (changesPassword)
+    {
+      await SetInitialPassword(id, password!).ConfigureAwait(false);
     }
 
     return AdminChangeResult.Success;
+  }
+
+  /// <summary>
+  /// Replaces the password of another admin by a random one-time password, which has to be changed after the next login, and ends
+  /// the sessions of this admin.
+  /// </summary>
+  /// <param name="actorUserId">Id of the admin who resets the password.</param>
+  /// <param name="actor">Permissions of the admin who resets the password.</param>
+  /// <param name="id">Id of the admin whose password is reset.</param>
+  /// <returns>The result and, if successful, the one-time password.</returns>
+  public async Task<(AdminChangeResult Result, string? Password)> ResetPassword(long actorUserId, AdminPermissions actor, long id)
+  {
+    var result = await roleService.CanResetPassword(actorUserId, actor, id).ConfigureAwait(false);
+    if (result != AdminChangeResult.Success)
+    {
+      return (result, null);
+    }
+
+    var password = RandomNumberGenerator.GetString(OneTimePasswordCharacters, OneTimePasswordLength);
+    await SetInitialPassword(id, password).ConfigureAwait(false);
+    return (AdminChangeResult.Success, password);
   }
 
   /// <summary>
@@ -164,6 +215,12 @@ public class AdminAccountService(
     }
 
     return AdminChangeResult.Success;
+  }
+
+  private async Task SetInitialPassword(long id, string password)
+  {
+    await identityRepository.ResetPassword(id, password).ConfigureAwait(false);
+    await sessions.RevokeTokens(id).ConfigureAwait(false);
   }
 
   private async Task<bool> Delete(long id)

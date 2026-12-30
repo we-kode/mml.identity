@@ -264,6 +264,7 @@ public static class Permissions
     public const string Edit = "admins.edit";
     public const string Delete = "admins.delete";
     public const string AssignRoles = "admins.assignRoles";
+    public const string ResetPassword = "admins.resetPassword";
   }
 
   /// <summary>
