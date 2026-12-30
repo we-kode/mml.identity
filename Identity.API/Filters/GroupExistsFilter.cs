@@ -1,26 +1,24 @@
-﻿using Identity.Application.Contracts;
+using Identity.Application.Contracts.ClientGroups;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using System;
+using System.Threading.Tasks;
 
-namespace Identity.Filters
+namespace Identity.Filters;
+
+/// <summary>
+/// Answers with 404, if no group with the <c>id</c> of the request exists.
+/// </summary>
+public class GroupExistsFilter(IGroupRepository groupRepository) : ActionFilterAttribute
 {
-  public class GroupExistsFilter : ActionFilterAttribute
+  public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
   {
-    private readonly IGroupRepository _groupRepository;
-    public GroupExistsFilter(IGroupRepository groupRepository)
+    if (context.ActionArguments["id"] is not Guid id || !await groupRepository.GroupExists(id).ConfigureAwait(false))
     {
-      _groupRepository = groupRepository;
+      context.Result = new NotFoundResult();
+      return;
     }
 
-    public override void OnActionExecuting(ActionExecutingContext context)
-    {
-      var id = (Guid?)context.ActionArguments["id"];
-      if (id == null || !_groupRepository.GroupExists(id.Value).GetAwaiter().GetResult())
-      {
-        context.Result = new NotFoundResult();
-      }
-      base.OnActionExecuting(context);
-    }
+    await next().ConfigureAwait(false);
   }
 }

@@ -1,4 +1,4 @@
-using Identity.Application.Services;
+using Identity.Application.Services.Devices;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using System;
