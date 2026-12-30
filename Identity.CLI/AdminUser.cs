@@ -30,14 +30,7 @@ namespace Identity.CLI
       }
 
       Console.WriteLine("Enter user password:");
-      string password = string.Empty;
-      while (true)
-      {
-        var key = Console.ReadKey(true);
-        if (key.Key == ConsoleKey.Enter)
-          break;
-        password += key.KeyChar;
-      }
+      var password = ReadPassword();
 
       if (password.Length < 12)
       {
@@ -46,14 +39,7 @@ namespace Identity.CLI
       }
 
       Console.WriteLine("Repeat user password:");
-      string password2 = string.Empty;
-      while (true)
-      {
-        var key = Console.ReadKey(true);
-        if (key.Key == ConsoleKey.Enter)
-          break;
-        password2 += key.KeyChar;
-      }
+      var password2 = ReadPassword();
 
       if (password != password2)
       {
@@ -83,6 +69,25 @@ namespace Identity.CLI
       var clientId = await clientRepository.CreateAdminApp().ConfigureAwait(false);
       Console.WriteLine("Admin app created. Please copy id into the client application.");
       Console.WriteLine(clientId);
+    }
+
+    private static string ReadPassword()
+    {
+      var password = string.Empty;
+      ConsoleKeyInfo key;
+      while ((key = Console.ReadKey(true)).Key != ConsoleKey.Enter)
+      {
+        if (key.Key == ConsoleKey.Backspace)
+        {
+          password = password.Length > 0 ? password[..^1] : password;
+        }
+        else if (!char.IsControl(key.KeyChar))
+        {
+          password += key.KeyChar;
+        }
+      }
+
+      return password;
     }
 
     private static void WriteError(string message)

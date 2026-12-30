@@ -187,6 +187,8 @@ namespace IdentityService.Test
       var hubFinished = false;
       var apiFinished = false;
       Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+      result = await client.PostAsync("/api/v1.0/identity/client/register/abcdef?conId=other", content, TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
 
       string token = string.Empty;
       var connection = new HubConnectionBuilder()
@@ -297,6 +299,11 @@ namespace IdentityService.Test
       // try with invalid signature
       payload.Remove(signature);
       payload.Add(new KeyValuePair<string, string>("code_challenge", Convert.ToBase64String(rsa.SignData(Encoding.UTF8.GetBytes("random string"), HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1))));
+      result = await client.PostAsync("/api/v1.0/identity/connect/token", new FormUrlEncodedContent(payload), TestContext.Current.CancellationToken);
+      Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
+
+      // try with a signature, which is not encoded
+      payload[^1] = new KeyValuePair<string, string>("code_challenge", "no base64!");
       result = await client.PostAsync("/api/v1.0/identity/connect/token", new FormUrlEncodedContent(payload), TestContext.Current.CancellationToken);
       Assert.Equal(HttpStatusCode.Unauthorized, result.StatusCode);
     }

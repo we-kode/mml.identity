@@ -126,16 +126,12 @@ namespace Identity.Controllers
             return Unauthorized();
           }
 
-          var pubKey = Convert.FromBase64String(pubKeyStringB64);
-          var rsa = RSA.Create();
-          rsa.ImportRSAPublicKey(pubKey, out int _);
           /*
            * signature must be made over the following string to be marked as valid
            * { "clientId" : "<id of client>", "clientSecret" : "<secret of client>", "grant_type" : "client_credentials" }
            */
           var content = $"{{\"grant_type\":\"client_credentials\",\"client_id\":\"{request.ClientId}\",\"client_secret\":\"{request.ClientSecret}\"}}";
-          var isValidSignature = rsa!.VerifyData(Encoding.UTF8.GetBytes(content), Convert.FromBase64String(request.CodeChallenge!), HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1);
-          if (!isValidSignature)
+          if (!IsValidSignature(content, request.CodeChallenge, pubKeyStringB64))
           {
             return Unauthorized();
           }
@@ -162,6 +158,20 @@ namespace Identity.Controllers
       }
 
       return Unauthorized();
+    }
+
+    private static bool IsValidSignature(string content, string signature, string publicKey)
+    {
+      try
+      {
+        using var rsa = RSA.Create();
+        rsa.ImportRSAPublicKey(Convert.FromBase64String(publicKey), out int _);
+        return rsa.VerifyData(Encoding.UTF8.GetBytes(content), Convert.FromBase64String(signature), HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1);
+      }
+      catch (FormatException)
+      {
+        return false;
+      }
     }
 
     /// <summary>

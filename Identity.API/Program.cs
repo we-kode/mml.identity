@@ -67,6 +67,7 @@ builder.Services.AddScoped<GroupExistsFilter>();
 builder.Services.AddScoped<UserExistsFilter>();
 builder.Services.AddScoped<TokenRegistrationFilter>();
 builder.Services.AddSignalR().AddJsonProtocol();
+builder.Services.AddSingleton<Identity.Sockets.RegistrationTokens>();
 builder.Services.AddControllers();
 if (!builder.Environment.IsEnvironment("Test"))
 {

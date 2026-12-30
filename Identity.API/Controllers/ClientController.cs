@@ -328,10 +328,10 @@ namespace Identity.Controllers
     {
       try
       {
-        var rsa = RSA.Create();
+        using var rsa = RSA.Create();
         rsa.ImportRSAPublicKey(Convert.FromBase64String(request.Base64PublicKey), out int _);
       }
-      catch (CryptographicException)
+      catch (Exception e) when (e is CryptographicException or FormatException)
       {
         return BadRequest();
       }
