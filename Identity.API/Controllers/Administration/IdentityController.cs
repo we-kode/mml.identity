@@ -66,7 +66,13 @@ public class IdentityController(
   [RequirePermission(Permissions.Admins.View, Permissions.Admins.Edit)]
   public async Task<ActionResult<User>> Get(long id)
   {
-    return await repository.GetUser(id).ConfigureAwait(false);
+    if (!User.TryGetUserId(out var actorId))
+    {
+      return NotFound();
+    }
+
+    var actor = await permissionService.Get(actorId).ConfigureAwait(false);
+    return await accounts.Get(actorId, actor, id).ConfigureAwait(false);
   }
 
   /// <summary>
@@ -151,8 +157,8 @@ public class IdentityController(
   /// </summary>
   /// <param name="id">The id of user to be changed</param>
   /// <param name="request">New information to store.</param>
-  /// <response code="403">If the admin lacks the permission for a change or SUPERADMIN_REQUIRED.</response>
-  /// <response code="409">OWN_ROLES or LAST_SUPERADMIN, if roles cannot be changed.</response>
+  /// <response code="403">If the admin lacks the permission for a change, SUPERADMIN_REQUIRED or MORE_PERMISSIONS.</response>
+  /// <response code="409">OWN_ROLES or LAST_SUPERADMIN, if roles cannot be changed, or OWN_PASSWORD.</response>
   [HttpPost("{id:long}")]
   [ServiceFilter(typeof(UserExistsFilter))]
   [RequirePermission(Permissions.Admins.Edit, Permissions.Admins.AssignRoles)]
@@ -172,6 +178,33 @@ public class IdentityController(
     }
 
     return result.ToActionResult();
+  }
+
+  /// <summary>
+  /// Replaces the password of another admin by a one-time password, which is returned only once.
+  /// </summary>
+  /// <param name="id">The id of the admin.</param>
+  /// <returns><see cref="OneTimePassword"/></returns>
+  /// <response code="403">If the admin lacks the permission, SUPERADMIN_REQUIRED or MORE_PERMISSIONS, if the other admin has permissions the current one lacks.</response>
+  /// <response code="404">If user does not exist.</response>
+  /// <response code="409">OWN_PASSWORD, if it is the own account.</response>
+  [HttpPost("{id:long}/resetPassword")]
+  [ProducesResponseType<OneTimePassword>(StatusCodes.Status200OK)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [ProducesResponseType(StatusCodes.Status409Conflict)]
+  [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+  [ServiceFilter(typeof(UserExistsFilter))]
+  [RequirePermission(Permissions.Admins.ResetPassword)]
+  public async Task<IActionResult> ResetPassword(long id)
+  {
+    if (!User.TryGetUserId(out var actorId))
+    {
+      return NotFound();
+    }
+
+    var actor = await permissionService.Get(actorId).ConfigureAwait(false);
+    var (result, password) = await accounts.ResetPassword(actorId, actor, id).ConfigureAwait(false);
+    return password == null ? result.ToActionResult() : Ok(new OneTimePassword(password));
   }
 
   /// <summary>

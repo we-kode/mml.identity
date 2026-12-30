@@ -54,4 +54,14 @@ public enum AdminChangeResult
   /// Another admin has the name already.
   /// </summary>
   NameExists,
+
+  /// <summary>
+  /// Admins change their own password with the current one instead of resetting it.
+  /// </summary>
+  OwnPassword,
+
+  /// <summary>
+  /// The admin to be changed has permissions, which the acting admin lacks.
+  /// </summary>
+  MorePermissions,
 }

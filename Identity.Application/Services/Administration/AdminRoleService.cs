@@ -31,6 +31,36 @@ public class AdminRoleService(IRoleRepository roleRepository)
   }
 
   /// <summary>
+  /// Checks whether an admin may reset the password of another admin. As the one-time password allows to log in as the other
+  /// admin, it must not lead to further permissions.
+  /// </summary>
+  /// <param name="actorUserId">Id of the admin who resets the password.</param>
+  /// <param name="actor">Permissions of the admin who resets the password.</param>
+  /// <param name="targetUserId">Id of the admin whose password is reset.</param>
+  /// <returns>The result of the check.</returns>
+  public async Task<AdminChangeResult> CanResetPassword(long actorUserId, AdminPermissions actor, long targetUserId)
+  {
+    if (!actor.HasAny(Permissions.Admins.ResetPassword))
+    {
+      return AdminChangeResult.Forbidden;
+    }
+
+    if (actorUserId == targetUserId)
+    {
+      return AdminChangeResult.OwnPassword;
+    }
+
+    var manage = await CanManage(actor, targetUserId).ConfigureAwait(false);
+    if (manage != AdminChangeResult.Success)
+    {
+      return manage;
+    }
+
+    var target = await roleRepository.GetPermissions(targetUserId).ConfigureAwait(false);
+    return actor.Covers(target) ? AdminChangeResult.Success : AdminChangeResult.MorePermissions;
+  }
+
+  /// <summary>
   /// Checks whether an admin may delete another admin.
   /// </summary>
   /// <param name="actorUserId">Id of the admin who deletes.</param>

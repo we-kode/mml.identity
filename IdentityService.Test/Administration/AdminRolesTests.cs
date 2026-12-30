@@ -165,7 +165,7 @@ public class AdminRolesTests
   public async Task Test_FullAccess_IsOnlyGrantedBySuperadmins()
   {
     var managerRole = await CreateRole("Manager", Permissions.RoleManagement.Create, Permissions.RoleManagement.Edit, Permissions.RoleManagement.Delete,
-      Permissions.Admins.AssignRoles, Permissions.Admins.Edit, Permissions.Admins.Delete);
+      Permissions.Admins.AssignRoles, Permissions.Admins.Edit, Permissions.Admins.Delete, Permissions.Admins.ResetPassword);
     var fullRole = await CreateRole("Full", Permissions.FullAccess);
     var otherRole = await CreateRole("Viewer", Permissions.Records.View);
     var manager = await CreateAdmin("manager@user.test", managerRole);
@@ -269,6 +269,104 @@ public class AdminRolesTests
     Assert.Equal(HttpStatusCode.Forbidden, await Save(editor, "Phone", group));
     Assert.Equal(HttpStatusCode.OK, await Save(assigner, "Phone", group));
     Assert.Equal(HttpStatusCode.OK, await Save(editor, "Renamed", group));
+  }
+
+  [Fact]
+  public async Task Test_ResetPassword_ReplacesThePasswordOnce()
+  {
+    var manager = await CreateAdmin("resetter@user.test", await CreateRole("Resetter", Permissions.Admins.ResetPassword, Permissions.Groups.View));
+    await CreateAdmin("forgetful@user.test", await CreateRole("Groups", Permissions.Groups.View));
+    var id = await UserId("forgetful@user.test");
+    Assert.True((await Get<JObject>(manager, $"/api/v1.0/identity/user/{id}"))["canResetPassword"]!.Value<bool>());
+
+    var result = await manager.PostAsync($"/api/v1.0/identity/user/{id}/resetPassword", null, Ct);
+
+    Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+    Assert.True(result.Headers.CacheControl!.NoStore);
+    var password = JObject.Parse(await result.Content.ReadAsStringAsync(Ct))["password"]!.Value<string>()!;
+    Assert.Equal(16, password.Length);
+    using var scope = application.Services.CreateScope();
+    var users = scope.ServiceProvider.GetRequiredService<IIdentityRepository>();
+    Assert.False(await users.Validate("forgetful@user.test", Password));
+    Assert.True(await users.Validate("forgetful@user.test", password));
+    Assert.False(await users.IsActive(id));
+    Assert.Single(await Get<JArray>(await LoginClient("forgetful@user.test", password), "/api/v1.0/identity/user/sessions"));
+  }
+
+  [Fact]
+  public async Task Test_OneTimePassword_HasToBeChangedFirst()
+  {
+    const string list = "/api/v1.0/identity/user/list";
+    const string own = "/api/v1.0/identity/user";
+    const string name = "one-time@user.test";
+    async Task<HttpStatusCode> ChangePassword(HttpClient client, string oldPassword, string newPassword) =>
+      (await client.PostAsync(own, Json(new { name, oldPassword, newPassword }), Ct)).StatusCode;
+    async Task CheckLocked(HttpClient client)
+    {
+      Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(list, Ct)).StatusCode);
+      Assert.Empty((await Get<JObject>(client, $"{own}/permissions"))["permissions"]!);
+      Assert.False((await Get<JObject>(client, "/api/v1.0/identity/connect/userinfo"))["isConfirmed"]!.Value<bool>());
+    }
+
+    // initial password of a new admin
+    var created = await superadmin.PostAsync($"{own}/create", Json(new { name, password = Password, roles = new[] { await SuperadminRoleId() } }), Ct);
+    Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+    var admin = await LoginClient(name, Password);
+    await CheckLocked(admin);
+    Assert.Equal(HttpStatusCode.BadRequest, await ChangePassword(admin, Password, Password));
+    await CheckLocked(admin);
+    Assert.Equal(HttpStatusCode.OK, await ChangePassword(admin, Password, "an-own-password"));
+    Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(list, Ct)).StatusCode);
+
+    // the reset also locks access tokens issued before
+    var reset = await superadmin.PostAsync($"{own}/{await UserId(name)}/resetPassword", null, Ct);
+    var oneTime = JObject.Parse(await reset.Content.ReadAsStringAsync(Ct))["password"]!.Value<string>()!;
+    Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(list, Ct)).StatusCode);
+    admin = await LoginClient(name, oneTime);
+    await CheckLocked(admin);
+    Assert.Equal(HttpStatusCode.BadRequest, await ChangePassword(admin, oneTime, oneTime));
+    Assert.Equal(HttpStatusCode.OK, await ChangePassword(admin, oneTime, "another-own-password"));
+    Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(list, Ct)).StatusCode);
+  }
+
+  [Fact]
+  public async Task Test_ResetPassword_GrantsNoFurtherPermissions()
+  {
+    var editor = await CreateAdmin("only-editor@user.test", await CreateRole("Only editor", Permissions.Admins.Edit));
+    var manager = await CreateAdmin("password-manager@user.test", await CreateRole("Password manager", Permissions.Admins.Edit, Permissions.Admins.ResetPassword));
+    await CreateAdmin("plain-target@user.test");
+    await CreateAdmin("strong-target@user.test", await CreateRole("Role editor", Permissions.RoleManagement.Edit));
+    await CreateAdmin("full-target@user.test", await CreateRole("Full", Permissions.FullAccess));
+
+    // the own endpoint and a new password of older admin apps follow the same rules
+    async Task Check(HttpClient client, string target, HttpStatusCode status, string code)
+    {
+      var id = await UserId(target);
+      var allowed = status == HttpStatusCode.OK;
+      Assert.Equal(allowed, (await Get<JObject>(client, $"/api/v1.0/identity/user/{id}"))["canResetPassword"]!.Value<bool>());
+      var update = await client.PostAsync($"/api/v1.0/identity/user/{id}", Json(new { name = target, password = "changed-by-other" }), Ct);
+      Assert.Equal((status, code), (update.StatusCode, await update.Content.ReadAsStringAsync(Ct)));
+      var reset = await client.PostAsync($"/api/v1.0/identity/user/{id}/resetPassword", null, Ct);
+      Assert.Equal(status, reset.StatusCode);
+      if (!allowed)
+      {
+        Assert.Equal(code, await reset.Content.ReadAsStringAsync(Ct));
+        using var scope = application.Services.CreateScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<IIdentityRepository>().Validate(target, "changed-by-other"));
+      }
+    }
+
+    await Check(editor, "plain-target@user.test", HttpStatusCode.Forbidden, "");
+    await Check(manager, "strong-target@user.test", HttpStatusCode.Forbidden, "MORE_PERMISSIONS");
+    await Check(manager, "full-target@user.test", HttpStatusCode.Forbidden, "SUPERADMIN_REQUIRED");
+    await Check(manager, TestApplication.UserName, HttpStatusCode.Forbidden, "SUPERADMIN_REQUIRED");
+    await Check(manager, "password-manager@user.test", HttpStatusCode.Conflict, "OWN_PASSWORD");
+    await Check(superadmin, TestApplication.UserName, HttpStatusCode.Conflict, "OWN_PASSWORD");
+    await Check(manager, "plain-target@user.test", HttpStatusCode.OK, "");
+    await Check(superadmin, "strong-target@user.test", HttpStatusCode.OK, "");
+    // the permissions count, although they are withheld until the password is changed
+    await Check(manager, "strong-target@user.test", HttpStatusCode.Forbidden, "MORE_PERMISSIONS");
+    await Check(superadmin, "full-target@user.test", HttpStatusCode.OK, "");
   }
 
   [Fact]
@@ -448,6 +546,8 @@ public class AdminRolesTests
   {
     var result = await superadmin.PostAsync("/api/v1.0/identity/user/create", Json(new { name, password = Password, roles }), Ct);
     Assert.Equal(HttpStatusCode.Created, result.StatusCode);
+    using var scope = application.Services.CreateScope();
+    Assert.True(await scope.ServiceProvider.GetRequiredService<IIdentityRepository>().UpdateUserPassword(await UserId(name), Password, Password));
     return await LoginClient(name, Password);
   }
 
