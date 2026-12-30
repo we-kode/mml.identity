@@ -178,9 +178,14 @@ public class AdminAccountService(
   /// <param name="name">The new name.</param>
   /// <param name="oldPassword">The current password or null, if the password is kept.</param>
   /// <param name="newPassword">The new password or null, if the password is kept.</param>
-  /// <returns>False, if the password could not be changed.</returns>
+  /// <returns>False, if the password could not be changed or an initial or one-time password was kept.</returns>
   public async Task<bool> UpdateOwn(long id, string name, string? oldPassword, string? newPassword)
   {
+    if (!string.IsNullOrEmpty(newPassword) && newPassword == oldPassword && !await identityRepository.IsActive(id).ConfigureAwait(false))
+    {
+      return false;
+    }
+
     await identityRepository.UpdateUserName(id, name).ConfigureAwait(false);
     return string.IsNullOrEmpty(oldPassword)
       || string.IsNullOrEmpty(newPassword)

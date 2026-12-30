@@ -124,10 +124,11 @@ public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, 
       return false;
     }
     var result = await userManager.ChangePasswordAsync(user, oldPassword, newPassword).ConfigureAwait(false);
-    if (result.Succeeded)
+    if (result.Succeeded && !user.EmailConfirmed)
     {
       user.EmailConfirmed = true;
       await userManager.UpdateAsync(user).ConfigureAwait(false);
+      await ReportPermissionsChanged(id).ConfigureAwait(false);
     }
     return result.Succeeded;
   }
@@ -158,6 +159,7 @@ public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, 
     await userManager.UpdateAsync(user).ConfigureAwait(false);
     await userManager.RemovePasswordAsync(user).ConfigureAwait(false);
     await userManager.AddPasswordAsync(user, changedPassword).ConfigureAwait(false);
+    await ReportPermissionsChanged(id).ConfigureAwait(false);
   }
 
   public async Task<bool> IsActive(long userId)
@@ -191,6 +193,13 @@ public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, 
   {
     using var context = contextFactory();
     context.AdminSettings.RemoveRange(context.AdminSettings.Where(s => s.UserId == userId));
+    await context.SaveChangesAsync().ConfigureAwait(false);
+  }
+
+  private async Task ReportPermissionsChanged(long userId)
+  {
+    using var context = contextFactory();
+    context.OutboxMessages.Add(OutboxMessage.Create(new AdminPermissionsChanged(userId)));
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
 
