@@ -17,13 +17,11 @@ using System.Threading.Tasks;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 using ClientStatisticsLimits = Identity.Application.IdentityConstants.ClientStatisticsLimits;
 using ConsentLimits = Identity.Application.IdentityConstants.ConsentLimits;
-using DBGroup = Identity.DBContext.Models.Group;
 
 namespace Identity.Infrastructure
 {
   public class SqlClientRepository(
     Func<ApplicationDBContext> contextFactory,
-    IGroupRepository groupRepository,
     OnlineClients onlineClients
     ) : IClientRepository
   {
@@ -129,30 +127,13 @@ namespace Identity.Infrastructure
       clientToBeUpdated.DisplayName = client.DisplayName;
       clientToBeUpdated.DeviceIdentifier = client.DeviceIdentifier;
 
-      var addedGroups = client.Groups
-        .Where(g => groupRepository.GroupExists(g.Id).GetAwaiter().GetResult())
-        .Where(g => !clientToBeUpdated.Groups.Select(cg => cg.Id).Contains(g.Id))
-        .Select(g => new DBGroup
-        {
-          Id = g.Id,
-          Name = g.Name,
-          IsDefault = g.IsDefault
-        })
-        .ToArray();
-
-      var deletedGroups = clientToBeUpdated.Groups
-        .Where(g => !client.Groups.Select(cg => cg.Id).Contains(g.Id))
-        .ToArray();
-
-      foreach (var addedGroup in addedGroups)
-      {
-        clientToBeUpdated.Groups.Add(addedGroup);
-      }
-
-      foreach (var deletedGroup in deletedGroups)
-      {
-        clientToBeUpdated.Groups.Remove(deletedGroup);
-      }
+      var groupIds = client.Groups.Select(g => g.Id).ToList();
+      var assignedIds = clientToBeUpdated.Groups.Select(g => g.Id).ToList();
+      var addedGroups = await context.Groups
+        .Where(g => groupIds.Contains(g.Id) && !assignedIds.Contains(g.Id))
+        .ToListAsync()
+        .ConfigureAwait(false);
+      clientToBeUpdated.Groups = [.. clientToBeUpdated.Groups.Where(g => groupIds.Contains(g.Id)), .. addedGroups];
 
       context.OutboxMessages.Add(OutboxMessage.Create(new ClientStateUpdated(client.ClientId)));
       await context.SaveChangesAsync().ConfigureAwait(false);

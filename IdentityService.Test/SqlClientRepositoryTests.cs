@@ -7,7 +7,6 @@ using Identity.DBContext;
 using Identity.DBContext.Models;
 using Identity.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Moq;
 using Npgsql;
 using Messages.Events;
 using System;
@@ -83,7 +82,7 @@ public class SqlClientRepositoryTests
 
     var online = new OnlineClients();
     online.Seen("tablet", true, DateTime.UtcNow);
-    IClientRepository repository = new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), online);
+    IClientRepository repository = new SqlClientRepository(() => new ApplicationDBContext(options), online);
 
     var all = repository.ListClients(new TagFilter());
     Assert.Equal([(false, false), (true, true)], all.Items.Select(c => (c.IsOnline, c.IsListening)));
@@ -106,7 +105,7 @@ public class SqlClientRepositoryTests
       context.SaveChanges();
     }
 
-    IClientRepository repository = new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), new OnlineClients());
+    IClientRepository repository = new SqlClientRepository(() => new ApplicationDBContext(options), new OnlineClients());
 
     Assert.Equal("phone", Assert.Single(repository.ListClients(new TagFilter { Groups = [choir.Id] }).Items).ClientId);
     Assert.Equal("tablet", Assert.Single(repository.ListClients(new TagFilter { Groups = [choir.Id], Inverted = ["groups"] }).Items).ClientId);
@@ -277,12 +276,9 @@ public class SqlClientRepositoryTests
       context.SaveChanges();
     }
 
-    var groups = new Mock<IGroupRepository>();
-    groups.Setup(g => g.GroupExists(group)).ReturnsAsync(true);
     var contexts = 0;
     var repository = new SqlClientRepository(
       () => ++contexts == 1 ? new FailingOnceContext(options) : new ApplicationDBContext(options),
-      groups.Object,
       new OnlineClients());
 
     await repository.Update(new Client("phone", "Phone", "phone", [new Identity.Application.Models.Group(group, "Family", false)]));
@@ -291,6 +287,26 @@ public class SqlClientRepositoryTests
     var phone = check.Applications.Include(app => app.Groups).Single(app => app.ClientId == "phone");
     Assert.Equal([group], phone.Groups.Select(g => g.Id));
     Assert.Equal(2, contexts);
+  }
+
+  [Fact]
+  public async Task Update_KeepsTheStoredGroup_WhenTheRequestContainsOutdatedValues()
+  {
+    var options = CreateOptions();
+    var repository = CreateDeviceRepository(options);
+    var group = Guid.NewGuid();
+    using (var context = new ApplicationDBContext(options))
+    {
+      context.Groups.Add(new Identity.DBContext.Models.Group { Id = group, Name = "Family", IsDefault = true });
+      context.SaveChanges();
+    }
+
+    await repository.Update(new Client("phone", "Phone", "phone", [new Identity.Application.Models.Group(group, "Old name", false)]));
+
+    using var check = new ApplicationDBContext(options);
+    var stored = Assert.Single(check.Groups.Include(g => g.Clients));
+    Assert.Equal(("Family", true), (stored.Name, stored.IsDefault));
+    Assert.Equal("phone", Assert.Single(stored.Clients).ClientId);
   }
 
   // fails like a concurrent update, which assigned the same group first
@@ -310,7 +326,7 @@ public class SqlClientRepositoryTests
       context.SaveChanges();
     }
 
-    return new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), online ?? new OnlineClients());
+    return new SqlClientRepository(() => new ApplicationDBContext(options), online ?? new OnlineClients());
   }
 
   private static void AssertQueued(ApplicationDBContext context, string clientId)
@@ -332,6 +348,6 @@ public class SqlClientRepositoryTests
       context.SaveChanges();
     }
 
-    return new SqlClientRepository(() => new ApplicationDBContext(options), Mock.Of<IGroupRepository>(), new OnlineClients());
+    return new SqlClientRepository(() => new ApplicationDBContext(options), new OnlineClients());
   }
 }
