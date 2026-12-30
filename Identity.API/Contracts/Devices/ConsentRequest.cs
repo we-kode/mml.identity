@@ -1,3 +1,4 @@
+using Identity.Application.Models.Devices;
 using System;
 using System.ComponentModel.DataAnnotations;
 
@@ -43,4 +44,22 @@ public class ConsentRequest
   /// </summary>
   [Required]
   public DateTimeOffset? AnsweredAt { get; set; }
+
+  /// <summary>
+  /// Creates the answer to be stored. An answer of the future is stored with the current time.
+  /// </summary>
+  /// <param name="nowUtc">The current time in UTC.</param>
+  /// <returns>The answer of the client.</returns>
+  public ClientConsentData ToConsent(DateTime nowUtc)
+  {
+    var answeredAt = AnsweredAt!.Value.UtcDateTime;
+    return new ClientConsentData(
+      Version,
+      OnlineStatus!.Value,
+      FavoriteBackup!.Value,
+      SettingsBackup!.Value,
+      Statistics!.Value,
+      answeredAt < nowUtc ? answeredAt : nowUtc,
+      nowUtc);
+  }
 }

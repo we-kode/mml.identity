@@ -1,6 +1,5 @@
 ﻿using Autofac;
 using Autofac.Extensions.DependencyInjection;
-using Identity.Application.Services.Administration;
 using Identity.Application.Services.Devices;
 using Identity.DBContext;
 using Identity.Infrastructure.Administration;
@@ -57,7 +56,6 @@ public class Program
         })
         .ConfigureContainer<ContainerBuilder>((context, cBuilder) =>
         {
-          cBuilder.RegisterType<ApplicationService>();
           cBuilder.RegisterType<OnlineClients>().SingleInstance();
           cBuilder.RegisterType<BCryptPasswordHasher<IdentityUser<long>>>().AsImplementedInterfaces();
 
@@ -72,8 +70,6 @@ public class Program
             optionsBuilder.UseNpgsql(config.GetConnectionString("IdentityConnection"), o => o.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null));
             return new ApplicationDBContext(optionsBuilder.Options);
           }
-
-          cBuilder.RegisterInstance(factory);
 
           cBuilder.RegisterInstance(factory);
         })

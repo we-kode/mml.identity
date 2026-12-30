@@ -65,15 +65,7 @@ public class GroupController(
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   public async Task<IActionResult> Create([FromBody] GroupRequest request)
   {
-    if (await repository.GroupExists(request.Name).ConfigureAwait(false))
-    {
-      ModelState.AddModelError(
-        nameof(GroupRequest.Name),
-        localizer[nameof(ValidationMessages.Unique)]
-      );
-    }
-
-    if (!ModelState.IsValid)
+    if (!await IsNameUnique(request.Name).ConfigureAwait(false))
     {
       return ValidationProblem();
     }
@@ -94,15 +86,7 @@ public class GroupController(
   [ServiceFilter(typeof(GroupExistsFilter))]
   public async Task<IActionResult> Post(Guid id, [FromBody] GroupRequest request)
   {
-    if (await repository.GroupExists(request.Name, id).ConfigureAwait(false))
-    {
-      ModelState.AddModelError(
-        nameof(GroupRequest.Name),
-        localizer[nameof(ValidationMessages.Unique)]
-      );
-    }
-
-    if (!ModelState.IsValid)
+    if (!await IsNameUnique(request.Name, id).ConfigureAwait(false))
     {
       return ValidationProblem();
     }
@@ -127,5 +111,16 @@ public class GroupController(
     }
 
     return Ok();
+  }
+
+  private async Task<bool> IsNameUnique(string name, Guid? id = null)
+  {
+    if (!await repository.GroupExists(name, id).ConfigureAwait(false))
+    {
+      return true;
+    }
+
+    ModelState.AddModelError(nameof(GroupRequest.Name), localizer[nameof(ValidationMessages.Unique)]);
+    return false;
   }
 }

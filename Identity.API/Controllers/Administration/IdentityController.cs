@@ -16,9 +16,7 @@ using Microsoft.Extensions.Localization;
 using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace Identity.Controllers.Administration;
@@ -27,16 +25,13 @@ namespace Identity.Controllers.Administration;
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/[controller]/user")]
 [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Admin)]
-public partial class IdentityController(
-  ApplicationService service,
-  AdminRoleService roleService,
+public class IdentityController(
+  AdminAccountService accounts,
+  SessionService sessions,
   PermissionService permissionService,
   IIdentityRepository repository,
-  IRoleRepository roleRepository,
   IStringLocalizer<ValidationMessages> localizer) : ControllerBase
 {
-  private const int MaxSettingsLength = 16 * 1024;
-
   /// <summary>
   /// Loads a list of existing users.
   /// </summary>
@@ -50,21 +45,13 @@ public partial class IdentityController(
   [RequirePermission(Permissions.Admins.View)]
   public async Task<ActionResult<Users>> List([FromQuery] string? filter, [FromQuery] int skip = Application.IdentityConstants.List.Skip, [FromQuery] int take = Application.IdentityConstants.List.Take)
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+    if (!User.TryGetUserId(out var id))
     {
       return NotFound();
     }
 
-    var users = repository.ListUsers(id, filter, skip, take);
     var actor = await permissionService.Get(id).ConfigureAwait(false);
-    var canDelete = actor.HasAny(Permissions.Admins.Delete);
-    var fullAccessRoles = roleRepository.ListRoles(null, take: -1).Items.Where(role => role.IsFullAccess).Select(role => role.Id).ToHashSet();
-    foreach (var user in users.Items)
-    {
-      user.IsDeletable = canDelete && user.Id != id && (actor.IsSuperadmin || !user.Roles.Any(role => fullAccessRoles.Contains(role.Id)));
-    }
-
-    return users;
+    return accounts.List(id, actor, filter, skip, take);
   }
 
   /// <summary>
@@ -109,31 +96,13 @@ public partial class IdentityController(
   [RequirePermission(Permissions.Admins.Delete)]
   public async Task<IActionResult> DeleteList([FromBody] IList<long> ids)
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var actorId))
+    if (!User.TryGetUserId(out var actorId))
     {
       return NotFound();
     }
 
     var actor = await permissionService.Get(actorId).ConfigureAwait(false);
-    var targets = ids.Distinct().ToList();
-    foreach (var id in targets)
-    {
-      var result = await roleService.CanDelete(actorId, actor, id).ConfigureAwait(false);
-      if (result != AdminChangeResult.Success)
-      {
-        return result.ToActionResult();
-      }
-    }
-
-    foreach (var id in targets)
-    {
-      if (!await service.DeleteUser(actorId, id).ConfigureAwait(false))
-      {
-        return AdminChangeResult.LastSuperadmin.ToActionResult();
-      }
-    }
-
-    return Ok();
+    return (await accounts.Delete(actorId, actor, ids).ConfigureAwait(false)).ToActionResult();
   }
 
   /// <summary>
@@ -147,7 +116,7 @@ public partial class IdentityController(
   [RequirePermission(Permissions.Admins.Create)]
   public async Task<IActionResult> Create([FromBody] UserCreationRequest request)
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var actorId))
+    if (!User.TryGetUserId(out var actorId))
     {
       return NotFound();
     }
@@ -160,18 +129,12 @@ public partial class IdentityController(
 
     if (await repository.UserExists(request.Name).ConfigureAwait(false))
     {
-      ModelState.AddModelError(
-        nameof(UserCreationRequest.Name),
-        localizer[nameof(ValidationMessages.Unique)]
-      );
+      AddNameExists();
     }
 
     if (string.IsNullOrEmpty(request.Password))
     {
-      ModelState.AddModelError(
-        nameof(UserCreationRequest.Password),
-        localizer[nameof(ValidationMessages.Empty)]
-      );
+      ModelState.AddModelError(nameof(UserCreationRequest.Password), localizer[nameof(ValidationMessages.Empty)]);
     }
 
     if (!ModelState.IsValid)
@@ -179,18 +142,8 @@ public partial class IdentityController(
       return ValidationProblem();
     }
 
-    var user = await service.Create(request.Name, request.Password!).ConfigureAwait(false);
-    if (request.Roles?.Count > 0)
-    {
-      var result = await roleService.SetUserRoles(actorId, actor, user.Id, request.Roles).ConfigureAwait(false);
-      if (result != AdminChangeResult.Success)
-      {
-        await service.DeleteUser(actorId, user.Id).ConfigureAwait(false);
-        return result.ToActionResult();
-      }
-    }
-
-    return Created($"/user/{user.Id}", await repository.GetUser(user.Id).ConfigureAwait(false));
+    var (result, user) = await accounts.Create(actorId, actor, request.Name, request.Password!, request.Roles).ConfigureAwait(false);
+    return user == null ? result.ToActionResult() : Created($"/user/{user.Id}", user);
   }
 
   /// <summary>
@@ -205,57 +158,20 @@ public partial class IdentityController(
   [RequirePermission(Permissions.Admins.Edit, Permissions.Admins.AssignRoles)]
   public async Task<IActionResult> Post(long id, [FromBody] UserCreationRequest request)
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var actorId))
+    if (!User.TryGetUserId(out var actorId))
     {
       return NotFound();
     }
 
     var actor = await permissionService.Get(actorId).ConfigureAwait(false);
-    var current = await repository.GetUser(id).ConfigureAwait(false);
-    var changesUser = current.Name != request.Name || !string.IsNullOrEmpty(request.Password);
-    var changesRoles = request.Roles != null && !request.Roles.ToHashSet().SetEquals(current.Roles.Select(r => r.Id));
-    if ((changesUser && !actor.HasAny(Permissions.Admins.Edit)) || (changesRoles && !actor.HasAny(Permissions.Admins.AssignRoles)))
+    var result = await accounts.Update(actorId, actor, id, request.Name, request.Password, request.Roles).ConfigureAwait(false);
+    if (result == AdminChangeResult.NameExists)
     {
-      return Forbid();
-    }
-
-    if ((changesUser || changesRoles) && id != actorId)
-    {
-      var manage = await roleService.CanManage(actor, id).ConfigureAwait(false);
-      if (manage != AdminChangeResult.Success)
-      {
-        return manage.ToActionResult();
-      }
-    }
-
-    if (await repository.UserExists(request.Name, id).ConfigureAwait(false))
-    {
-      ModelState.AddModelError(
-        nameof(UserCreationRequest.Name),
-        localizer[nameof(ValidationMessages.Unique)]
-      );
-    }
-
-    if (!ModelState.IsValid)
-    {
+      AddNameExists();
       return ValidationProblem();
     }
 
-    if (changesRoles)
-    {
-      var result = await roleService.SetUserRoles(actorId, actor, id, request.Roles!).ConfigureAwait(false);
-      if (result != AdminChangeResult.Success)
-      {
-        return result.ToActionResult();
-      }
-    }
-
-    if (changesUser)
-    {
-      await service.UpdateUser(id, request.Name, request.Password).ConfigureAwait(false);
-    }
-
-    return Ok();
+    return result.ToActionResult();
   }
 
   /// <summary>
@@ -267,17 +183,13 @@ public partial class IdentityController(
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   public async Task<IActionResult> Post([FromBody] UserInformation request)
   {
-    var id = HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject);
-    if (string.IsNullOrEmpty(id))
+    if (!User.TryGetUserId(out var id))
     {
       return BadRequest("INVALID_ID");
     }
-    var isUpdated = await service.Update(long.Parse(id), request.Name, request.OldPassword, request.NewPassword).ConfigureAwait(false);
-    if (!isUpdated)
-    {
-      return BadRequest("USER_UPDATE_FAILED");
-    }
-    return Ok();
+
+    var isUpdated = await accounts.UpdateOwn(id, request.Name, request.OldPassword, request.NewPassword).ConfigureAwait(false);
+    return isUpdated ? Ok() : BadRequest("USER_UPDATE_FAILED");
   }
 
   /// <summary>
@@ -289,12 +201,12 @@ public partial class IdentityController(
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public async Task<ActionResult<IList<Session>>> Sessions()
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+    if (!User.TryGetUserId(out var id))
     {
       return NotFound();
     }
 
-    return Ok(await service.ListSessions(id, HttpContext.User.GetAuthorizationId()).ConfigureAwait(false));
+    return Ok(await sessions.ListSessions(id, User.GetAuthorizationId()).ConfigureAwait(false));
   }
 
   /// <summary>
@@ -306,8 +218,8 @@ public partial class IdentityController(
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public async Task<IActionResult> DeleteSession(string sessionId)
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id)
-      || !await service.RevokeSession(id, sessionId).ConfigureAwait(false))
+    if (!User.TryGetUserId(out var id)
+      || !await sessions.RevokeSession(id, sessionId).ConfigureAwait(false))
     {
       return NotFound();
     }
@@ -323,12 +235,12 @@ public partial class IdentityController(
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public async Task<IActionResult> RevokeAllSessions()
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+    if (!User.TryGetUserId(out var id))
     {
       return NotFound();
     }
 
-    await service.RevokeTokens(id).ConfigureAwait(false);
+    await sessions.RevokeTokens(id).ConfigureAwait(false);
     return Ok();
   }
 
@@ -341,7 +253,7 @@ public partial class IdentityController(
   [ProducesResponseType(StatusCodes.Status404NotFound)]
   public async Task<ActionResult<AdminPermissions>> GetPermissions()
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+    if (!User.TryGetUserId(out var id))
     {
       return NotFound();
     }
@@ -359,7 +271,7 @@ public partial class IdentityController(
   [ProducesResponseType(StatusCodes.Status204NoContent)]
   public async Task<IActionResult> Settings()
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+    if (!User.TryGetUserId(out var id))
     {
       return NotFound();
     }
@@ -377,20 +289,17 @@ public partial class IdentityController(
   [ProducesResponseType(StatusCodes.Status400BadRequest)]
   public async Task<IActionResult> SaveSettings([FromBody] JsonElement settings)
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+    if (!User.TryGetUserId(out var id))
     {
       return NotFound();
     }
 
-    var payload = settings.GetRawText();
-    if (settings.ValueKind != JsonValueKind.Object
-      || payload.Length > MaxSettingsLength
-      || settings.EnumerateObject().Any(p => !SettingKey().IsMatch(p.Name) || p.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array))
+    if (!settings.IsValidSettings())
     {
       return BadRequest("INVALID_SETTINGS");
     }
 
-    await repository.SaveSettings(id, payload).ConfigureAwait(false);
+    await repository.SaveSettings(id, settings.GetRawText()).ConfigureAwait(false);
     return Ok();
   }
 
@@ -400,7 +309,7 @@ public partial class IdentityController(
   [HttpDelete("settings")]
   public async Task<IActionResult> DeleteSettings()
   {
-    if (!long.TryParse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject), out var id))
+    if (!User.TryGetUserId(out var id))
     {
       return NotFound();
     }
@@ -409,6 +318,5 @@ public partial class IdentityController(
     return Ok();
   }
 
-  [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]{0,63}$")]
-  private static partial Regex SettingKey();
+  private void AddNameExists() => ModelState.AddModelError(nameof(UserCreationRequest.Name), localizer[nameof(ValidationMessages.Unique)]);
 }

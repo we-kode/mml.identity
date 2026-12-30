@@ -88,6 +88,14 @@ public class RegistrationTokens(IConfiguration configuration, IDistributedCache 
     }
   }
 
+  /// <summary>
+  /// Informs the admin of the connection about a successful registration.
+  /// </summary>
+  /// <param name="connectionId">The id of the connection of the admin.</param>
+  /// <param name="clientId">Id of the registered client.</param>
+  public Task NotifyRegistered(string connectionId, string clientId) =>
+    hubContext.Clients.Group(connectionId).SendAsync("CLIENT_REGISTERED", clientId);
+
   // returns null, if the renewal failed, e.g. because the cache is not available, so it is tried again later
   private async Task<bool?> TryRenew(string connectionId, bool isNew)
   {

@@ -199,6 +199,79 @@ public class AdminRolesTests
   }
 
   [Fact]
+  public async Task Test_CreateAdmin_ReportsAllInvalidFields()
+  {
+    var result = await superadmin.PostAsync("/api/v1.0/identity/user/create", Json(new { name = TestApplication.UserName }), Ct);
+
+    Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+    var errors = (JObject)JObject.Parse(await result.Content.ReadAsStringAsync(Ct))["errors"]!;
+    Assert.Equal(["Name", "Password"], errors.Properties().Select(p => p.Name).Order());
+  }
+
+  [Fact]
+  public async Task Test_CreateAdmin_WithUnknownRole_KeepsNoAccount()
+  {
+    var result = await superadmin.PostAsync("/api/v1.0/identity/user/create", Json(new { name = "unknown-role@user.test", password = Password, roles = new[] { 4711 } }), Ct);
+
+    Assert.Equal((HttpStatusCode.BadRequest, "INVALID_ROLE"), (result.StatusCode, await result.Content.ReadAsStringAsync(Ct)));
+    using var scope = application.Services.CreateScope();
+    Assert.False(await scope.ServiceProvider.GetRequiredService<IIdentityRepository>().UserExists("unknown-role@user.test"));
+  }
+
+  [Fact]
+  public async Task Test_UpdateAdmin_ChecksPermissionsBeforeTheName()
+  {
+    var admin = await CreateAdmin("name-editor@user.test", await CreateRole("Editor", Permissions.Admins.Edit));
+    await CreateAdmin("renamed@user.test");
+    var id = await UserId("renamed@user.test");
+    var superadminId = await UserId(TestApplication.UserName);
+
+    var taken = await admin.PostAsync($"/api/v1.0/identity/user/{id}", Json(new { name = "name-editor@user.test" }), Ct);
+    Assert.Equal(HttpStatusCode.BadRequest, taken.StatusCode);
+    Assert.NotNull(JObject.Parse(await taken.Content.ReadAsStringAsync(Ct))["errors"]!["Name"]);
+
+    var forbidden = await admin.PostAsync($"/api/v1.0/identity/user/{superadminId}", Json(new { name = "name-editor@user.test" }), Ct);
+    Assert.Equal((HttpStatusCode.Forbidden, "SUPERADMIN_REQUIRED"), (forbidden.StatusCode, await forbidden.Content.ReadAsStringAsync(Ct)));
+    Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/v1.0/identity/user/{id}", Json(new { name = "free@user.test" }), Ct)).StatusCode);
+  }
+
+  [Fact]
+  public async Task Test_List_MarksDeletableAdmins()
+  {
+    var admin = await CreateAdmin("remover@user.test", await CreateRole("Remover", Permissions.Admins.Delete));
+    await CreateAdmin("plain@user.test");
+
+    async Task<Dictionary<string, bool>> Deletable(HttpClient client) =>
+      (await Get<JObject>(client, "/api/v1.0/identity/user/list"))["items"]!.ToDictionary(u => u["name"]!.Value<string>()!, u => u["isDeletable"]!.Value<bool>());
+
+    Assert.Equal(
+      new Dictionary<string, bool> { ["remover@user.test"] = false, ["plain@user.test"] = true, [TestApplication.UserName] = false },
+      await Deletable(admin));
+    Assert.Equal(
+      new Dictionary<string, bool> { ["remover@user.test"] = true, ["plain@user.test"] = true, [TestApplication.UserName] = false },
+      await Deletable(superadmin));
+  }
+
+  [Fact]
+  public async Task Test_UpdateClient_RequiresThePermissionForEachChange()
+  {
+    var editor = await CreateAdmin("client-editor@user.test", await CreateRole("Client editor", Permissions.Clients.Edit));
+    var assigner = await CreateAdmin("client-assigner@user.test", await CreateRole("Client assigner", Permissions.Clients.AssignGroups));
+    var clientId = System.Guid.NewGuid();
+    using var scope = application.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<Identity.Application.Contracts.Devices.IClientRepository>().CreateClient(clientId.ToString(), "secret", "key", "Phone", "phone");
+    var group = await scope.ServiceProvider.GetRequiredService<Identity.Application.Contracts.ClientGroups.IGroupRepository>().CreateNewGroup("Family", false);
+
+    async Task<HttpStatusCode> Save(HttpClient client, string displayName, params object[] groups) =>
+      (await client.PostAsync("/api/v1.0/identity/client", Json(new { clientId, displayName, deviceIdentifier = "phone", groups }), Ct)).StatusCode;
+
+    Assert.Equal(HttpStatusCode.Forbidden, await Save(assigner, "Renamed"));
+    Assert.Equal(HttpStatusCode.Forbidden, await Save(editor, "Phone", group));
+    Assert.Equal(HttpStatusCode.OK, await Save(assigner, "Phone", group));
+    Assert.Equal(HttpStatusCode.OK, await Save(editor, "Renamed", group));
+  }
+
+  [Fact]
   public async Task Test_LastSuperadmin_CannotBeRemoved()
   {
     using var scope = application.Services.CreateScope();
@@ -208,7 +281,7 @@ public class AdminRolesTests
     var actor = new AdminPermissions([Permissions.FullAccess], true);
 
     Assert.Equal(1, await roles.CountSuperadmins());
-    Assert.False(await scope.ServiceProvider.GetRequiredService<ApplicationService>().DeleteUser(superadminId + 1000, superadminId));
+    Assert.Equal(AdminChangeResult.LastSuperadmin, await scope.ServiceProvider.GetRequiredService<AdminAccountService>().Delete(superadminId + 1000, actor, [superadminId]));
     Assert.Equal(AdminChangeResult.LastSuperadmin, await service.SetUserRoles(superadminId + 1000, actor, superadminId, []));
   }
 

@@ -5,6 +5,7 @@ using Identity.Application.Models.Administration;
 using Identity.Application.Models.ClientGroups;
 using Identity.Application.Models.Devices;
 using Identity.Application.Services.Devices;
+using Identity.Application.Utils;
 using Identity.Authorization;
 using Identity.Contracts.Devices;
 using Identity.Extensions;
@@ -14,17 +15,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
-using OpenIddict.Abstractions;
 using OpenIddict.Validation.AspNetCore;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Security.Cryptography;
 using System.Threading.Tasks;
-using Permissions = Identity.Application.IdentityConstants.Permissions;
-using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Identity.Controllers.Devices;
 
@@ -33,7 +28,7 @@ namespace Identity.Controllers.Devices;
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/identity/[controller]")]
 public class ClientController(IClientRepository clientRepository,
-  IHubContext<RegisterClientHub> hubContext,
+  RegistrationTokens registrationTokens,
   ClientApplicationService service,
   OnlineClients onlineClients,
   IConfiguration configuration,
@@ -52,7 +47,7 @@ public class ClientController(IClientRepository clientRepository,
   [RequirePermission(Permissions.Clients.View, Permissions.Statistics.View)]
   public Clients List([FromQuery] string? filter, [FromQuery] int skip = Application.IdentityConstants.List.Skip, [FromQuery] int take = Application.IdentityConstants.List.Take)
   {
-    return clientRepository.ListClients(new Application.Contracts.Devices.TagFilter(), filter, skip, take);
+    return clientRepository.ListClients(new TagFilter(), filter, skip, take);
   }
 
   /// <summary>
@@ -65,17 +60,9 @@ public class ClientController(IClientRepository clientRepository,
   /// <returns><see cref="Clients"/></returns>
   [HttpPost("list")]
   [RequirePermission(Permissions.Clients.View, Permissions.Statistics.View)]
-  public Clients List([FromBody] Contracts.Devices.TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.IdentityConstants.List.Skip, [FromQuery] int take = Application.IdentityConstants.List.Take)
+  public Clients List([FromBody] TagFilter tagFilter, [FromQuery] string? filter, [FromQuery] int skip = Application.IdentityConstants.List.Skip, [FromQuery] int take = Application.IdentityConstants.List.Take)
   {
-    var appTagFilter = new Application.Contracts.Devices.TagFilter
-    {
-      Groups = tagFilter.Groups,
-      OnlyNew = tagFilter.OnlyNew,
-      Inactive = tagFilter.Inactive,
-      Online = tagFilter.Online,
-      Inverted = tagFilter.Inverted
-    };
-    return clientRepository.ListClients(appTagFilter, filter, skip, take);
+    return clientRepository.ListClients(tagFilter, filter, skip, take);
   }
 
   /// <summary>
@@ -158,22 +145,9 @@ public class ClientController(IClientRepository clientRepository,
   [RequirePermission(Permissions.Clients.Edit, Permissions.Clients.AssignGroups)]
   public async Task<IActionResult> Post([FromBody] ClientUpdateRequest request)
   {
-    if (!clientRepository.ClientExists(request.ClientId.ToString()))
-    {
-      return NotFound();
-    }
-
-    var current = clientRepository.GetClient(request.ClientId.ToString());
-    var permissions = await permissionService.Get(HttpContext.User).ConfigureAwait(false);
-    var changesClient = current.DisplayName != request.DisplayName || current.DeviceIdentifier != request.DeviceIdentifier;
-    var changesGroups = !current.Groups.Select(g => g.Id).ToHashSet().SetEquals(request.Groups.Select(g => g.Id));
-    if ((changesClient && !permissions.HasAny(Permissions.Clients.Edit)) || (changesGroups && !permissions.HasAny(Permissions.Clients.AssignGroups)))
-    {
-      return Forbid();
-    }
-
-    await clientRepository.Update(new Client(request.ClientId.ToString(), request.DisplayName, request.DeviceIdentifier, request.Groups));
-    return Ok();
+    var actor = await permissionService.Get(User).ConfigureAwait(false);
+    var client = new Client(request.ClientId.ToString(), request.DisplayName, request.DeviceIdentifier, request.Groups);
+    return (await service.Update(actor, client).ConfigureAwait(false)).ToActionResult();
   }
 
   /// <summary>
@@ -189,7 +163,7 @@ public class ClientController(IClientRepository clientRepository,
   [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
   public ActionResult<ClientData> Data()
   {
-    var data = clientRepository.GetClientData(HttpContext.User.GetClaim(Claims.Subject) ?? "");
+    var data = clientRepository.GetClientData(User.GetClientId());
     return data == null ? NotFound() : data;
   }
 
@@ -209,17 +183,7 @@ public class ClientController(IClientRepository clientRepository,
   [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
   public async Task<IActionResult> Consent([FromBody] ConsentRequest request)
   {
-    var now = DateTime.UtcNow;
-    var answeredAt = request.AnsweredAt!.Value.UtcDateTime;
-    var consent = new ClientConsentData(
-      request.Version,
-      request.OnlineStatus!.Value,
-      request.FavoriteBackup!.Value,
-      request.SettingsBackup!.Value,
-      request.Statistics!.Value,
-      answeredAt < now ? answeredAt : now,
-      now);
-    return await clientRepository.SaveConsent(HttpContext.User.GetClaim(Claims.Subject) ?? "", consent) ? NoContent() : NotFound();
+    return await clientRepository.SaveConsent(User.GetClientId(), request.ToConsent(DateTime.UtcNow)) ? NoContent() : NotFound();
   }
 
   /// <summary>
@@ -252,7 +216,7 @@ public class ClientController(IClientRepository clientRepository,
     return new JsonResult(new
     {
       ApiKey = configuration.GetValue("APP_KEY", string.Empty),
-      ServerName = ServerName()
+      ServerName = configuration.GetServerName()
     });
   }
 
@@ -263,12 +227,10 @@ public class ClientController(IClientRepository clientRepository,
   [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
   public IActionResult ClientRegistered()
   {
-    var clientId = HttpContext.User.GetClaim(Claims.Subject) ?? "";
-
     return new JsonResult(new
     {
-      Registered = clientRepository.ClientExists(clientId),
-      ServerName = ServerName()
+      Registered = clientRepository.ClientExists(User.GetClientId()),
+      ServerName = configuration.GetServerName()
     });
   }
 
@@ -279,8 +241,7 @@ public class ClientController(IClientRepository clientRepository,
   [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
   public async Task<IActionResult> RemoveRegistration()
   {
-    var clientId = HttpContext.User.GetClaim(Claims.Subject) ?? "";
-    await clientRepository.DeleteClient(clientId, byClient: true);
+    await clientRepository.DeleteClient(User.GetClientId(), byClient: true);
     return Ok();
   }
 
@@ -292,7 +253,7 @@ public class ClientController(IClientRepository clientRepository,
   [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
   public IActionResult Heartbeat([FromBody] HeartbeatRequest request)
   {
-    var clientId = HttpContext.User.GetClaim(Claims.Subject);
+    var clientId = User.GetClientId();
     if (string.IsNullOrEmpty(clientId))
     {
       return Forbid();
@@ -309,7 +270,7 @@ public class ClientController(IClientRepository clientRepository,
   [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
   public IActionResult EndHeartbeat()
   {
-    onlineClients.Remove(HttpContext.User.GetClaim(Claims.Subject) ?? "");
+    onlineClients.Remove(User.GetClientId());
     return NoContent();
   }
 
@@ -328,12 +289,7 @@ public class ClientController(IClientRepository clientRepository,
   [ServiceFilter(typeof(TokenRegistrationFilter))]
   public async Task<ActionResult<ApplicationClient>> Register([FromBody] RegisterClientRequest request, string regToken, [FromQuery] string? conId)
   {
-    try
-    {
-      using var rsa = RSA.Create();
-      rsa.ImportRSAPublicKey(Convert.FromBase64String(request.Base64PublicKey), out int _);
-    }
-    catch (Exception e) when (e is CryptographicException or FormatException)
+    if (!ClientSignature.IsPublicKey(request.Base64PublicKey))
     {
       return BadRequest();
     }
@@ -343,9 +299,8 @@ public class ClientController(IClientRepository clientRepository,
     {
       return StatusCode(HttpStatusCodes.BusinessError, "CLIENT_CREATION_FAILED");
     }
-    await hubContext.Clients.Group(conId!).SendAsync("CLIENT_REGISTERED", client.ClientId).ConfigureAwait(false);
+
+    await registrationTokens.NotifyRegistered(conId!, client.ClientId).ConfigureAwait(false);
     return client;
   }
-
-  private string? ServerName() => configuration.GetServerName();
 }

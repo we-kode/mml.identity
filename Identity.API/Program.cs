@@ -18,6 +18,7 @@ using Identity.Infrastructure.Administration;
 using Identity.Infrastructure.ClientGroups;
 using Identity.Infrastructure.Devices;
 using Identity.Middleware;
+using Identity.Services.Authentication;
 using Identity.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -267,7 +268,9 @@ builder.Services.AddOpenIddict()
 builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
 builder.Host.ConfigureContainer<ContainerBuilder>(cBuilder =>
 {
-  cBuilder.RegisterType<ApplicationService>();
+  cBuilder.RegisterType<AdminAccountService>();
+  cBuilder.RegisterType<SessionService>();
+  cBuilder.RegisterType<TokenPrincipalService>();
   cBuilder.RegisterType<AdminRoleService>();
   cBuilder.RegisterType<PermissionService>();
   cBuilder.RegisterType<PermissionHandler>().As<Microsoft.AspNetCore.Authorization.IAuthorizationHandler>();

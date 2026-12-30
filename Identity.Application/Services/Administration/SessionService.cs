@@ -1,4 +1,3 @@
-﻿using Identity.Application.Contracts.Administration;
 using Identity.Application.Models.Administration;
 using OpenIddict.Abstractions;
 using System;
@@ -12,10 +11,9 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace Identity.Application.Services.Administration;
 
 /// <summary>
-/// Handles identity functions.
+/// Creates, lists and ends the login sessions of admins.
 /// </summary>
-public class ApplicationService(
-  IIdentityRepository identityRepository,
+public class SessionService(
   IOpenIddictTokenManager tokenManager,
   IOpenIddictAuthorizationManager authorizationManager,
   IOpenIddictApplicationManager applicationManager)
@@ -27,63 +25,9 @@ public class ApplicationService(
   private const int MaxDeviceInfoLength = 100;
 
   /// <summary>
-  /// Creates a new user login
-  /// </summary>
-  /// <param name="userName">Name of the user</param>
-  /// <param name="initPassword">The initial password for the created user</param>
-  public async Task<User> Create(string userName, string initPassword)
-  {
-    if (await identityRepository.UserExists(userName).ConfigureAwait(false))
-    {
-      throw new ArgumentException($"User with name {nameof(userName)} already exists.");
-    }
-    var user = await identityRepository.CreateNewUser(userName, initPassword).ConfigureAwait(false);
-    return user;
-  }
-
-  /// <summary>
-  /// Deletes one user account
-  /// </summary>
-  /// <param name="actualUserId">The user id who performs the action</param>
-  /// <param name="userId">Id of user to be deleted</param>
-  /// <returns>False, if the user was kept, because it is the own account or the last superadmin.</returns>
-  public async Task<bool> DeleteUser(long actualUserId, long userId)
-  {
-    if (actualUserId == userId)
-    {
-      return false;
-    }
-
-    if (!await identityRepository.Delete(userId).ConfigureAwait(false))
-    {
-      return false;
-    }
-
-    await RevokeTokens(userId).ConfigureAwait(false);
-    return true;
-  }
-
-  /// <summary>
-  /// Updates one user account
-  /// </summary>
-  /// <param name="id">User id</param>
-  /// <param name="userName">User new name</param>
-  /// <param name="changedPassword">New init password. Null if only name was changed.</param>
-  /// <returns></returns>
-  public async Task UpdateUser(long id, string userName, string? changedPassword)
-  {
-    await identityRepository.UpdateUserName(id, userName);
-    if (!string.IsNullOrEmpty(changedPassword))
-    {
-      await identityRepository.ResetPassword(id, changedPassword).ConfigureAwait(false);
-      await RevokeTokens(id).ConfigureAwait(false);
-    }
-  }
-
-  /// <summary>
   /// Revokes all tokens and sessions of one user
   /// </summary>
-  /// <param name="userId">Id of uiser</param>
+  /// <param name="userId">Id of user</param>
   public async Task RevokeTokens(long userId)
   {
     await foreach (var token in tokenManager.FindBySubjectAsync(userId.ToString()).ConfigureAwait(false))
@@ -205,24 +149,5 @@ public class ApplicationService(
 
     await authorizationManager.TryRevokeAsync(authorization).ConfigureAwait(false);
     return true;
-  }
-
-  /// <summary>
-  /// Updates one user account
-  /// </summary>
-  /// <param name="id">User id</param>
-  /// <param name="userName">User new email</param>
-  /// <param name="oldPassword">The oldPassword of the user or null, if password was not changed.</param>
-  /// <param name="newPassword">The new password of user or null if password was not changed.</param>
-  /// <returns>True, if update was successful</returns>
-  public async Task<bool> Update(long id, string userName, string? oldPassword = "", string? newPassword = "")
-  {
-    await identityRepository.UpdateUserName(id, userName).ConfigureAwait(false);
-    if (string.IsNullOrEmpty(oldPassword) || string.IsNullOrEmpty(newPassword))
-    {
-      return true;
-    }
-
-    return await identityRepository.UpdateUserPassword(id, oldPassword, newPassword).ConfigureAwait(false);
   }
 }

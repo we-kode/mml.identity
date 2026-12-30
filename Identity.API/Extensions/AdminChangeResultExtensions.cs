@@ -18,6 +18,7 @@ public static class AdminChangeResultExtensions
   {
     AdminChangeResult.Success => new OkResult(),
     AdminChangeResult.NotFound => new NotFoundResult(),
+    AdminChangeResult.Forbidden => new ForbidResult(),
     AdminChangeResult.SuperadminRequired => new ObjectResult(ErrorCode(result)) { StatusCode = StatusCodes.Status403Forbidden },
     AdminChangeResult.InvalidRole => new BadRequestObjectResult(ErrorCode(result)),
     _ => new ConflictObjectResult(ErrorCode(result)),
@@ -37,6 +38,8 @@ public static class AdminChangeResultExtensions
     AdminChangeResult.RoleProtected => "ROLE_PROTECTED",
     AdminChangeResult.InvalidRole => "INVALID_ROLE",
     AdminChangeResult.NotFound => "NOT_FOUND",
+    AdminChangeResult.Forbidden => "FORBIDDEN",
+    AdminChangeResult.NameExists => "NAME_EXISTS",
     _ => "SUCCESS",
   };
 }

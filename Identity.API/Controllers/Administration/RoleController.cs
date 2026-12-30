@@ -86,7 +86,7 @@ public class RoleController(
       return ValidationProblem();
     }
 
-    var actor = await permissionService.Get(HttpContext.User).ConfigureAwait(false);
+    var actor = await permissionService.Get(User).ConfigureAwait(false);
     var role = await service.CreateRole(actor, request.Name.Trim(), Normalize(request.Permissions)).ConfigureAwait(false);
     if (role == null)
     {
@@ -118,7 +118,7 @@ public class RoleController(
       return ValidationProblem();
     }
 
-    var actor = await permissionService.Get(HttpContext.User).ConfigureAwait(false);
+    var actor = await permissionService.Get(User).ConfigureAwait(false);
     return (await service.UpdateRole(ActorId, actor, id, request.Name.Trim(), Normalize(request.Permissions)).ConfigureAwait(false)).ToActionResult();
   }
 
@@ -132,7 +132,7 @@ public class RoleController(
   [RequirePermission(Permissions.RoleManagement.Delete)]
   public async Task<IActionResult> DeleteList([FromBody] ICollection<long> ids)
   {
-    var actor = await permissionService.Get(HttpContext.User).ConfigureAwait(false);
+    var actor = await permissionService.Get(User).ConfigureAwait(false);
     foreach (var id in ids)
     {
       var result = await service.DeleteRole(ActorId, actor, id).ConfigureAwait(false);
@@ -146,7 +146,7 @@ public class RoleController(
   }
 
   // The admin policy of the controller only accepts tokens of users, whose subject is their id.
-  private long ActorId => long.Parse(HttpContext.User.GetClaim(OpenIddictConstants.Claims.Subject)!);
+  private long ActorId => long.Parse(User.GetClaim(OpenIddictConstants.Claims.Subject)!);
 
   private async Task<bool> Validate(RoleRequest request, long? id)
   {

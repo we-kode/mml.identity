@@ -44,4 +44,14 @@ public enum AdminChangeResult
   /// A role to be assigned does not exist.
   /// </summary>
   InvalidRole,
+
+  /// <summary>
+  /// The admin lacks the permission for the change.
+  /// </summary>
+  Forbidden,
+
+  /// <summary>
+  /// Another admin has the name already.
+  /// </summary>
+  NameExists,
 }
