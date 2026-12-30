@@ -13,7 +13,7 @@
 - `Identity.CLI` provides administrative commands such as creating and managing admin users/clients.
 - `IdentityService.Test` contains service tests.
 
-Controllers, contracts, models, types, repositories, services, and tests are grouped by module below their layer, e.g. `Identity.Application/Services/Devices`, and the namespace follows the folder:
+Controllers, contracts, models, types, constants, repositories, services, and tests are grouped by module below their layer, e.g. `Identity.Application/Services/Devices`, and the namespace follows the folder:
 
 | Module | Content |
 | --- | --- |

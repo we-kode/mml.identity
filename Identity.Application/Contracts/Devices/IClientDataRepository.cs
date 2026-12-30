@@ -1,4 +1,4 @@
-using Identity.Application.IdentityConstants;
+using Identity.Application.IdentityConstants.Devices;
 using Identity.Application.Models.Devices;
 using System.Threading.Tasks;
 

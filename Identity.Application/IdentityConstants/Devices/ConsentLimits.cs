@@ -1,4 +1,4 @@
-namespace Identity.Application.IdentityConstants;
+namespace Identity.Application.IdentityConstants.Devices;
 
 /// <summary>
 /// Limits of the stored answers to the privacy consent.

@@ -1,4 +1,4 @@
-namespace Identity.Application.IdentityConstants;
+namespace Identity.Application.IdentityConstants.Devices;
 
 /// <summary>
 /// Defines constants of the client statistics.

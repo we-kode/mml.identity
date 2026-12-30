@@ -1,6 +1,7 @@
 ﻿using Asp.Versioning;
 using Identity.Application.Contracts.Devices;
 using Identity.Application.IdentityConstants;
+using Identity.Application.IdentityConstants.Devices;
 using Identity.Application.Models.Administration;
 using Identity.Application.Models.ClientGroups;
 using Identity.Application.Models.Devices;

@@ -1,5 +1,5 @@
 
-namespace Identity.Application.IdentityConstants;
+namespace Identity.Application.IdentityConstants.Devices;
 
 /// <summary>
 /// All available custom http status codes
