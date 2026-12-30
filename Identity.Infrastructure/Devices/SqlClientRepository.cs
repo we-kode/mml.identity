@@ -46,6 +46,11 @@ public class SqlClientRepository(
       query = query.Where(c => c.RegistrationDate >= oldestDate);
     }
 
+    if (tagFilter.Pending)
+    {
+      query = query.Where(c => !c.Approved);
+    }
+
     if (tagFilter.Inactive)
     {
       query = query.Where(c => c.LastTokenRefreshDate < oldestDate.AddYears(-1));
@@ -100,20 +105,20 @@ public class SqlClientRepository(
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
 
-  public async Task Update(Client client)
+  public async Task Update(Client client, bool approve = false)
   {
     try
     {
-      await TryUpdate(client).ConfigureAwait(false);
+      await TryUpdate(client, approve).ConfigureAwait(false);
     }
     catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
     {
       // a concurrent update assigned the same group meanwhile, so the groups are compared with the stored ones again
-      await TryUpdate(client).ConfigureAwait(false);
+      await TryUpdate(client, approve).ConfigureAwait(false);
     }
   }
 
-  private async Task TryUpdate(Client client)
+  private async Task TryUpdate(Client client, bool approve)
   {
     using var context = contextFactory();
 
@@ -123,6 +128,7 @@ public class SqlClientRepository(
 
     clientToBeUpdated.DisplayName = client.DisplayName;
     clientToBeUpdated.DeviceIdentifier = client.DeviceIdentifier;
+    clientToBeUpdated.Approved |= approve;
 
     var groupIds = client.Groups.Select(g => g.Id).ToList();
     var assignedIds = clientToBeUpdated.Groups.Select(g => g.Id).ToList();
@@ -142,7 +148,35 @@ public class SqlClientRepository(
     return context.Applications.FirstOrDefault(app => app.ClientId == clientId)?.PublicKey;
   }
 
-  public async Task CreateClient(string clientId, string clientSecret, string b64PublicKey, string displayName, string deviceIdentifier)
+  public ClientApproval? GetApproval(string clientId)
+  {
+    using var context = contextFactory();
+    return context.Applications
+      .Where(app => app.ClientId == clientId)
+      .Select(app => new ClientApproval(app.Approved, (ClientConfirmation)app.Confirmation, app.ConfirmationCode, app.ShowsCode))
+      .FirstOrDefault();
+  }
+
+  public async Task Confirm(string clientId)
+  {
+    using var context = contextFactory();
+    var client = context.Applications.First(app => app.ClientId == clientId);
+    client.Confirmation = (int)ClientConfirmation.Off;
+    client.ConfirmationCode = null;
+    await context.SaveChangesAsync().ConfigureAwait(false);
+  }
+
+  public async Task<int> CountWrongCode(string clientId)
+  {
+    using var context = contextFactory();
+    var client = context.Applications.First(app => app.ClientId == clientId);
+    client.WrongCodes++;
+    await context.SaveChangesAsync().ConfigureAwait(false);
+    return client.WrongCodes;
+  }
+
+  public async Task CreateClient(string clientId, string clientSecret, string b64PublicKey, string displayName, string deviceIdentifier,
+    ClientConfirmation confirmation = ClientConfirmation.Off, string? code = null, bool showsCode = false)
   {
     using var context = contextFactory();
 
@@ -165,6 +199,10 @@ public class SqlClientRepository(
       DeviceIdentifier = deviceIdentifier,
       Groups = defaultGroups,
       RegistrationDate = DateTime.UtcNow,
+      Approved = false,
+      Confirmation = (int)confirmation,
+      ConfirmationCode = code,
+      ShowsCode = showsCode,
     };
 
     context.Applications.Add(client);
@@ -225,7 +263,13 @@ public class SqlClientRepository(
     return MapModel(client);
   }
 
-  public void UpdateTokenRequestDate(string clientId)
+  public bool RequiresNonce(string clientId)
+  {
+    using var context = contextFactory();
+    return context.Applications.Any(app => app.ClientId == clientId && app.NonceRequired);
+  }
+
+  public void UpdateTokenRequestDate(string clientId, bool withNonce = false)
   {
     using var context = contextFactory();
     var client = context.Applications.FirstOrDefault(app => !string.IsNullOrEmpty(app.ClientId) && app.ClientId == clientId);
@@ -240,6 +284,7 @@ public class SqlClientRepository(
     }
 
     client.LastTokenRefreshDate = now;
+    client.NonceRequired |= withNonce;
     context.SaveChanges();
   }
 
@@ -260,7 +305,12 @@ public class SqlClientRepository(
         g.Id, g.Name, g.IsDefault
       ))])
     {
-      LastTokenRefreshDate = client.LastTokenRefreshDate
+      LastTokenRefreshDate = client.LastTokenRefreshDate,
+      IsApproved = client.Approved,
+      Confirmation = (ClientConfirmation)client.Confirmation,
+      // an admin, who has to enter the code, must get it from the device
+      ConfirmationCode = client.Confirmation == (int)ClientConfirmation.Compare && client.ShowsCode ? client.ConfirmationCode : null,
+      ShowsCode = client.ShowsCode,
     };
   }
 
@@ -284,7 +334,9 @@ public class SqlClientRepository(
     foreach (var client in cAssing)
     {
       client.Groups = [.. client.Groups.Where(cg => initGroups.Contains(cg.Id) && !groups.Contains(cg.Id)).Union(gAssign)];
+      context.OutboxMessages.Add(OutboxMessage.Create(new ClientStateUpdated(client.ClientId!)));
     }
+
     context.SaveChanges();
   }
 

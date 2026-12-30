@@ -54,5 +54,12 @@ public class AdminPermissions(IReadOnlyCollection<string> permissions, bool isSu
   /// </summary>
   /// <param name="other">Permissions of the other admin.</param>
   /// <returns>True, if the other admin has no permission beyond these.</returns>
-  public bool Covers(AdminPermissions other) => HasFullAccess() || other.Permissions.All(Permissions.Contains);
+  public bool Covers(AdminPermissions other) => HasAll(other.Permissions);
+
+  /// <summary>
+  /// Determines if all of the given permissions are granted.
+  /// </summary>
+  /// <param name="required">The required permissions.</param>
+  /// <returns>True, if full access or each of the permissions is granted.</returns>
+  public bool HasAll(IEnumerable<string> required) => HasFullAccess() || required.All(Permissions.Contains);
 }

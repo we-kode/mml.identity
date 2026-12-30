@@ -13,6 +13,7 @@ using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using OpenIddict.Validation.AspNetCore;
 using System;
+using System.Security.Claims;
 using System.Threading.Tasks;
 
 namespace Identity.Controllers.Authentication;
@@ -20,28 +21,62 @@ namespace Identity.Controllers.Authentication;
 [Route("/api/v{version:apiVersion}/identity/connect")]
 [ApiController]
 [ApiVersion("1.0")]
-public class AuthenticationController(IIdentityRepository identityRepository, TokenPrincipalService principals, SessionService sessions) : Controller
+public class AuthenticationController(IIdentityRepository identityRepository, TokenPrincipalService principals, SessionService sessions, LoginThrottle throttle) : Controller
 {
   /// <summary>
   /// Handles the authentication attempts of one user
   /// </summary>
   /// <returns>The bearer token on successful signin.</returns>
+  /// <response code="400">If a client has to repeat the request with a new nonce.</response>
   /// <response code="401">If authorization fails.</response>
+  /// <response code="429">If the login of an admin failed too often.</response>
   [HttpPost("token")]
+  [ProducesResponseType(StatusCodes.Status400BadRequest)]
   [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+  [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
   [Consumes("application/x-www-form-urlencoded")]
   public async Task<IActionResult> Exchange()
   {
     var request = HttpContext.GetOpenIddictServerRequest() ?? throw new InvalidOperationException();
+    if (request.IsClientCredentialsGrantType())
+    {
+      var (client, error) = principals.LogInClient(request);
+      return error == null ? ToResult(client) : BadRequest(new { error });
+    }
+
+    if (request.IsPasswordGrantType())
+    {
+      return await LogInUser(request).ConfigureAwait(false);
+    }
+
     var principal = request switch
     {
-      _ when request.IsPasswordGrantType() => await principals.LogInUser(request).ConfigureAwait(false),
       _ when request.IsRefreshTokenGrantType() => await principals.Refresh((await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal).ConfigureAwait(false),
-      _ when request.IsClientCredentialsGrantType() => principals.LogInClient(request),
       _ => null,
     };
-    return principal == null ? Unauthorized() : SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    return ToResult(principal);
   }
+
+  private async Task<IActionResult> LogInUser(OpenIddictRequest request)
+  {
+    var address = HttpContext.Connection.RemoteIpAddress;
+    if (throttle.Start(request.Username, address) is { } wait)
+    {
+      Response.Headers.RetryAfter = ((int)Math.Ceiling(wait.TotalSeconds)).ToString();
+      return StatusCode(StatusCodes.Status429TooManyRequests);
+    }
+
+    var principal = await principals.LogInUser(request).ConfigureAwait(false);
+    if (principal != null)
+    {
+      throttle.Succeeded(request.Username, address);
+    }
+
+    return ToResult(principal);
+  }
+
+  private IActionResult ToResult(ClaimsPrincipal? principal) =>
+    principal == null ? Unauthorized() : SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
 
   /// <summary>
   /// Returns user info

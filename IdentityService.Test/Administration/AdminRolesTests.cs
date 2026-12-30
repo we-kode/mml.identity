@@ -102,7 +102,7 @@ public class AdminRolesTests
     var adminId = await UserId("deleted@user.test");
 
     Assert.Equal(HttpStatusCode.OK, (await superadmin.DeleteAsync($"/api/v1.0/identity/user/{adminId}", Ct)).StatusCode);
-    Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync("/api/v1.0/identity/user/list", Ct)).StatusCode);
+    Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync("/api/v1.0/identity/user/list", Ct)).StatusCode);
   }
 
   [Fact]
@@ -196,6 +196,35 @@ public class AdminRolesTests
 
     Assert.Equal(HttpStatusCode.OK, (await manager.PostAsync($"/api/v1.0/identity/role/{otherRole}", Json(view), Ct)).StatusCode);
     Assert.Equal(HttpStatusCode.OK, (await superadmin.PostAsync($"/api/v1.0/identity/role/{fullRole}", Json(new { name = "Full", view.permissions }), Ct)).StatusCode);
+  }
+
+  [Fact]
+  public async Task Test_OnlyOwnPermissions_AreGranted()
+  {
+    var helper = await CreateAdmin("helper@user.test", await CreateRole("Helper", Permissions.Admins.Create, Permissions.Admins.AssignRoles, Permissions.Admins.Edit,
+      Permissions.RoleManagement.Create, Permissions.RoleManagement.Edit, Permissions.Groups.View));
+    var power = await CreateRole("Power", Permissions.Records.Delete);
+    var viewer = await CreateRole("Group viewer", Permissions.Groups.View);
+    await CreateAdmin("powerful@user.test", power);
+    var powerfulId = await UserId("powerful@user.test");
+    async Task Expect(HttpStatusCode status, string url, object body)
+    {
+      var result = await helper.PostAsync($"/api/v1.0/identity/{url}", Json(body), Ct);
+      Assert.Equal(status, result.StatusCode);
+      if (status == HttpStatusCode.Forbidden)
+      {
+        Assert.Equal("MISSING_PERMISSIONS", await result.Content.ReadAsStringAsync(Ct));
+      }
+    }
+
+    await Expect(HttpStatusCode.Forbidden, "user/create", new { name = "puppet@user.test", password = Password, roles = new[] { power } });
+    await Expect(HttpStatusCode.Forbidden, "role", new { name = "New", permissions = new[] { Permissions.Records.Delete } });
+    await Expect(HttpStatusCode.Forbidden, $"role/{viewer}", new { name = "Group viewer", permissions = new[] { Permissions.Groups.View, Permissions.Records.Delete } });
+
+    // own permissions can be granted and existing ones of others stay
+    await Expect(HttpStatusCode.Created, "user/create", new { name = "viewer@user.test", password = Password, roles = new[] { viewer } });
+    await Expect(HttpStatusCode.OK, $"user/{powerfulId}", new { name = "powerful@user.test", roles = new[] { power, viewer } });
+    await Expect(HttpStatusCode.OK, $"role/{power}", new { name = "Renamed", permissions = new[] { Permissions.Records.View, Permissions.Records.Delete } });
   }
 
   [Fact]
@@ -321,7 +350,7 @@ public class AdminRolesTests
     // the reset also locks access tokens issued before
     var reset = await superadmin.PostAsync($"{own}/{await UserId(name)}/resetPassword", null, Ct);
     var oneTime = JObject.Parse(await reset.Content.ReadAsStringAsync(Ct))["password"]!.Value<string>()!;
-    Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(list, Ct)).StatusCode);
+    Assert.Equal(HttpStatusCode.Unauthorized, (await admin.GetAsync(list, Ct)).StatusCode);
     admin = await LoginClient(name, oneTime);
     await CheckLocked(admin);
     Assert.Equal(HttpStatusCode.BadRequest, await ChangePassword(admin, oneTime, oneTime));

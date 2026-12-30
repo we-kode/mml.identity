@@ -8,6 +8,7 @@ using Identity.Application.Utils;
 using Identity.Contracts.Devices;
 using Identity.Extensions;
 using Identity.Filters;
+using Identity.Services.Authentication;
 using Identity.Sockets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -33,6 +34,8 @@ public class OwnClientController(
   ClientApplicationService service,
   RegistrationTokens registrationTokens,
   OnlineClients onlineClients,
+  TokenNonces nonces,
+  ConnectionSigner signer,
   IConfiguration configuration) : ControllerBase
 {
   /// <summary>
@@ -72,17 +75,33 @@ public class OwnClientController(
   }
 
   /// <summary>
-  /// Returns whether the current authenticated client is a registered client and the server name clients should connect to, if configured.
+  /// Returns whether the current authenticated client is a registered client, the server name clients should connect to, if configured,
+  /// the key, with which the server signs its connection settings, and whether an admin approved the client.
   /// </summary>
   [HttpGet()]
   [Authorize(AuthenticationSchemes = OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme, Policy = Roles.Client)]
   public IActionResult ClientRegistered()
   {
+    var approval = clientRepository.GetApproval(User.GetClientId());
     return new JsonResult(new
     {
-      Registered = clientRepository.ClientExists(User.GetClientId()),
-      ServerName = configuration.GetServerName()
+      Registered = approval != null,
+      Approved = approval?.IsApproved,
+      ConfirmationCode = approval?.Code,
+      ServerName = configuration.GetServerName(),
+      ConnectionKey = signer.PublicKey
     });
+  }
+
+  /// <summary>
+  /// Returns a nonce, which a client signs with its next token request.
+  /// </summary>
+  [HttpGet("nonce")]
+  [AllowAnonymous]
+  [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+  public IActionResult Nonce()
+  {
+    return new JsonResult(new { Nonce = nonces.Create() });
   }
 
   /// <summary>
@@ -145,7 +164,7 @@ public class OwnClientController(
       return BadRequest();
     }
 
-    var client = await service.CreateClient(request.Base64PublicKey, request.DisplayName, request.DeviceIdentifier).ConfigureAwait(false);
+    var client = await service.CreateClient(request.Base64PublicKey, request.DisplayName, request.DeviceIdentifier, request.ShowsCode).ConfigureAwait(false);
     if (client == null)
     {
       return StatusCode(HttpStatusCodes.BusinessError, "CLIENT_CREATION_FAILED");

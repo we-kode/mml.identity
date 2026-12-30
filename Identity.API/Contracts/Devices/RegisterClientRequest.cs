@@ -26,6 +26,11 @@ public class RegisterClientRequest
   public string DeviceIdentifier { get; set; }
 
   /// <summary>
+  /// Whether the app is able to show a code to be confirmed by an admin.
+  /// </summary>
+  public bool ShowsCode { get; set; }
+
+  /// <summary>
   /// Inits request
   /// </summary>
   /// <param name="base64PublicKey">Public Key of the client base64 encoded</param>

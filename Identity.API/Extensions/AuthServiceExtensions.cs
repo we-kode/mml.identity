@@ -140,6 +140,8 @@ public static class AuthServiceExtensions
         .AddValidation(options =>
         {
           options.UseLocalServer();
+          // access tokens of ended sessions are refused before they expire
+          options.EnableAuthorizationEntryValidation();
           options.UseAspNetCore();
           options.AddAudiences($"{Scopes.IdentityService}/{Env.INSTANCE.ToLower()}");
         });

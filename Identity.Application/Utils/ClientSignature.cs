@@ -36,9 +36,10 @@ public static class ClientSignature
   /// <param name="signature">The base64 encoded signature.</param>
   /// <param name="publicKey">The base64 encoded public key of the client.</param>
   /// <returns>True, if the signature is valid.</returns>
-  public static bool IsValid(string? clientId, string? clientSecret, string signature, string publicKey)
+  public static bool IsValid(string? clientId, string? clientSecret, string signature, string publicKey, string? nonce = null)
   {
-    var content = $"{{\"grant_type\":\"client_credentials\",\"client_id\":\"{clientId}\",\"client_secret\":\"{clientSecret}\"}}";
+    var signedNonce = nonce == null ? string.Empty : $",\"client_nonce\":\"{nonce}\"";
+    var content = $"{{\"grant_type\":\"client_credentials\",\"client_id\":\"{clientId}\",\"client_secret\":\"{clientSecret}\"{signedNonce}}}";
     try
     {
       using var rsa = Import(publicKey);

@@ -1,6 +1,7 @@
 using Identity.Application.Contracts.Administration;
 using Identity.Application.Contracts.Devices;
 using Identity.Application.IdentityConstants;
+using Identity.Application.IdentityConstants.Devices;
 using Identity.Application.Services.Administration;
 using Identity.Application.Utils;
 using Identity.Extensions;
@@ -17,7 +18,7 @@ namespace Identity.Services.Authentication;
 /// <summary>
 /// Checks login requests and creates the principals, for which tokens are issued.
 /// </summary>
-public class TokenPrincipalService(IIdentityRepository identityRepository, IClientRepository clientRepository, SessionService sessions)
+public class TokenPrincipalService(IIdentityRepository identityRepository, IClientRepository clientRepository, SessionService sessions, TokenNonces nonces)
 {
   /// <summary>
   /// Logs in an admin with name and password and creates a new session.
@@ -60,23 +61,37 @@ public class TokenPrincipalService(IIdentityRepository identityRepository, IClie
   }
 
   /// <summary>
-  /// Logs in a backend service with its secret or a registered client with its signature.
+  /// Authenticates an api client by its secret or a registered client by its signature.
   /// </summary>
   /// <param name="request">The token request.</param>
-  /// <returns>The principal or null, if the login fails.</returns>
-  public ClaimsPrincipal? LogInClient(OpenIddictRequest request)
+  /// <returns>The principal of the client or null, if it is refused, with an error, if the registration itself is valid or was not checked.</returns>
+  public (ClaimsPrincipal? Principal, string? Error) LogInClient(OpenIddictRequest request)
   {
     var clientId = request.ClientId!;
-    if (!clientRepository.IsApiClient(clientId, request.ClientSecret ?? string.Empty) && !IsSignedByClient(request))
+    var nonce = (string?)request.GetParameter(TokenRequests.ClientNonce);
+    if (!clientRepository.IsApiClient(clientId, request.ClientSecret ?? string.Empty))
     {
-      return null;
+      if (nonce != null && !nonces.IsValid(nonce))
+      {
+        return (null, TokenRequests.InvalidNonce);
+      }
+
+      if (!IsSignedByClient(request, nonce))
+      {
+        return (null, null);
+      }
+
+      if (nonce == null ? clientRepository.RequiresNonce(clientId) : !nonces.TryUse(nonce))
+      {
+        return (null, nonce == null ? TokenRequests.NonceRequired : TokenRequests.InvalidNonce);
+      }
     }
 
-    clientRepository.UpdateTokenRequestDate(clientId);
-    return CreatePrincipal(request, clientId, null, Roles.Client);
+    clientRepository.UpdateTokenRequestDate(clientId, nonce != null);
+    return (CreatePrincipal(request, clientId, null, Roles.Client), null);
   }
 
-  private bool IsSignedByClient(OpenIddictRequest request)
+  private bool IsSignedByClient(OpenIddictRequest request, string? nonce)
   {
     if (string.IsNullOrEmpty(request.CodeChallenge))
     {
@@ -84,7 +99,7 @@ public class TokenPrincipalService(IIdentityRepository identityRepository, IClie
     }
 
     var publicKey = clientRepository.GetPublicKey(request.ClientId!);
-    return !string.IsNullOrEmpty(publicKey) && ClientSignature.IsValid(request.ClientId, request.ClientSecret, request.CodeChallenge, publicKey);
+    return !string.IsNullOrEmpty(publicKey) && ClientSignature.IsValid(request.ClientId, request.ClientSecret, request.CodeChallenge, publicKey, nonce);
   }
 
   private static ClaimsPrincipal CreatePrincipal(OpenIddictRequest request, string subject, string? name, string? role)

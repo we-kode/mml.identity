@@ -24,6 +24,8 @@ public class ApplicationDBContext(DbContextOptions<ApplicationDBContext> options
 
   public DbSet<AdminSetting> AdminSettings => Set<AdminSetting>();
 
+  public DbSet<Setting> Settings => Set<Setting>();
+
   protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.UseSnakeCaseNamingConvention();
 
   protected override void OnModelCreating(ModelBuilder modelBuilder)

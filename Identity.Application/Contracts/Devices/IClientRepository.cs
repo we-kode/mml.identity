@@ -1,6 +1,7 @@
 using Identity.Application.IdentityConstants;
 using Identity.Application.Models.ClientGroups;
 using Identity.Application.Models.Devices;
+using Identity.Application.Types.Devices;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -51,14 +52,39 @@ public interface IClientRepository
   /// <param name="b64PublicKey">base64 string of the public key</param>
   /// <param name="displayName">The name of the client which will be shown to admins.</param>
   /// <param name="deviceIdentifier">An identification of the device the client belongs to to differentiate between devices. E.g. the device name.</param>
-  Task CreateClient(string clientId, string clientSecret, string b64PublicKey, string displayName, string deviceIdentifier);
+  /// <param name="confirmation">How the code has to be confirmed before the approval.</param>
+  /// <param name="code">The code shown on the device or null, if none is used.</param>
+  /// <param name="showsCode">Whether the app of the device is able to show the code.</param>
+  Task CreateClient(string clientId, string clientSecret, string b64PublicKey, string displayName, string deviceIdentifier,
+    ClientConfirmation confirmation = ClientConfirmation.Off, string? code = null, bool showsCode = false);
+
+  /// <summary>
+  /// Loads the state of the approval of a client.
+  /// </summary>
+  /// <param name="clientId">Id of the client.</param>
+  /// <returns>The state or null, if the client does not exist.</returns>
+  ClientApproval? GetApproval(string clientId);
+
+  /// <summary>
+  /// Stores, that the code of the client was confirmed.
+  /// </summary>
+  /// <param name="clientId">Id of the client.</param>
+  Task Confirm(string clientId);
+
+  /// <summary>
+  /// Counts a wrong code entered for the client.
+  /// </summary>
+  /// <param name="clientId">Id of the client.</param>
+  /// <returns>Number of wrong codes entered so far.</returns>
+  Task<int> CountWrongCode(string clientId);
 
   /// <summary>
   /// Updates one clients display name
   /// </summary>
   /// <param name="client">Client to be updated</param>
   /// <returns>True, if update successfull</returns>
-  Task Update(Client client);
+  /// <param name="approve">Whether the client is approved with the update.</param>
+  Task Update(Client client, bool approve = false);
 
   /// <summary>
   /// Determines if client exists
@@ -97,7 +123,15 @@ public interface IClientRepository
   /// Sets the token request date to current <see cref="DateTime.UtcNow"></see>
   /// </summary>
   /// <param name="clientId">The id of the client to be updated.</param>
-  void UpdateTokenRequestDate(string clientId);
+  /// <param name="withNonce">Whether the client signed a nonce. From then on <see cref="RequiresNonce"/> is true for the client.</param>
+  void UpdateTokenRequestDate(string clientId, bool withNonce = false);
+
+  /// <summary>
+  /// Determines if the client signed a nonce before, so token requests without one are refused.
+  /// </summary>
+  /// <param name="clientId">The id of the client.</param>
+  /// <returns>True, if a nonce is required.</returns>
+  bool RequiresNonce(string clientId);
 
   /// <summary>
   /// Assigns clients to groups.

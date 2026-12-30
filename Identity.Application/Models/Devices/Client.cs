@@ -1,4 +1,5 @@
 ﻿using Identity.Application.Models.ClientGroups;
+using Identity.Application.Types.Devices;
 using System;
 using System.Collections.Generic;
 
@@ -56,4 +57,24 @@ public class Client(
   /// Whether the online client is playing something.
   /// </summary>
   public bool IsListening { get; set; }
+
+  /// <summary>
+  /// Whether an admin approved the client. Until then it receives no data.
+  /// </summary>
+  public bool IsApproved { get; set; } = true;
+
+  /// <summary>
+  /// How the code of the device has to be confirmed before the approval.
+  /// </summary>
+  public ClientConfirmation Confirmation { get; set; }
+
+  /// <summary>
+  /// The code to compare with the one of the device or null, if it is not compared.
+  /// </summary>
+  public string? ConfirmationCode { get; set; }
+
+  /// <summary>
+  /// Whether the app of the device is able to show the code.
+  /// </summary>
+  public bool ShowsCode { get; set; }
 }

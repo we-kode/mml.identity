@@ -64,4 +64,24 @@ public enum AdminChangeResult
   /// The admin to be changed has permissions, which the acting admin lacks.
   /// </summary>
   MorePermissions,
+
+  /// <summary>
+  /// The role to be granted has permissions, which the acting admin lacks.
+  /// </summary>
+  MissingPermissions,
+
+  /// <summary>
+  /// The code of the device has to be confirmed first.
+  /// </summary>
+  ConfirmationRequired,
+
+  /// <summary>
+  /// The entered code is not the one of the device.
+  /// </summary>
+  WrongCode,
+
+  /// <summary>
+  /// The device was deleted after too many wrong codes.
+  /// </summary>
+  ClientRejected,
 }

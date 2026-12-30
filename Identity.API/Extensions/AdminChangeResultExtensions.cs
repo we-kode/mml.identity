@@ -19,8 +19,8 @@ public static class AdminChangeResultExtensions
     AdminChangeResult.Success => new OkResult(),
     AdminChangeResult.NotFound => new NotFoundResult(),
     AdminChangeResult.Forbidden => new ForbidResult(),
-    AdminChangeResult.SuperadminRequired or AdminChangeResult.MorePermissions => new ObjectResult(ErrorCode(result)) { StatusCode = StatusCodes.Status403Forbidden },
-    AdminChangeResult.InvalidRole => new BadRequestObjectResult(ErrorCode(result)),
+    AdminChangeResult.SuperadminRequired or AdminChangeResult.MorePermissions or AdminChangeResult.MissingPermissions => new ObjectResult(ErrorCode(result)) { StatusCode = StatusCodes.Status403Forbidden },
+    AdminChangeResult.InvalidRole or AdminChangeResult.WrongCode => new BadRequestObjectResult(ErrorCode(result)),
     _ => new ConflictObjectResult(ErrorCode(result)),
   };
 
@@ -42,6 +42,10 @@ public static class AdminChangeResultExtensions
     AdminChangeResult.NameExists => "NAME_EXISTS",
     AdminChangeResult.OwnPassword => "OWN_PASSWORD",
     AdminChangeResult.MorePermissions => "MORE_PERMISSIONS",
+    AdminChangeResult.MissingPermissions => "MISSING_PERMISSIONS",
+    AdminChangeResult.ConfirmationRequired => "CONFIRMATION_REQUIRED",
+    AdminChangeResult.WrongCode => "WRONG_CODE",
+    AdminChangeResult.ClientRejected => "CLIENT_REJECTED",
     _ => "SUCCESS",
   };
 }

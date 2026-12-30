@@ -111,6 +111,11 @@ public class AdminRoleService(IRoleRepository roleRepository)
       {
         return AdminChangeResult.SuperadminRequired;
       }
+
+      if (!currentIds.Contains(id) && !actor.HasAll(role.Permissions))
+      {
+        return AdminChangeResult.MissingPermissions;
+      }
     }
 
     var manage = await CanManage(actor, targetUserId).ConfigureAwait(false);
@@ -131,12 +136,17 @@ public class AdminRoleService(IRoleRepository roleRepository)
   /// <param name="name">Name of the role.</param>
   /// <param name="permissions">Permissions to be granted.</param>
   /// <returns>The created role or null, if full access is granted by an admin who is no superadmin.</returns>
-  public async Task<Role?> CreateRole(AdminPermissions actor, string name, IEnumerable<string> permissions)
+  public async Task<(AdminChangeResult Result, Role? Role)> CreateRole(AdminPermissions actor, string name, IEnumerable<string> permissions)
   {
     var granted = permissions.ToList();
-    return granted.Contains(Permissions.FullAccess) && !actor.IsSuperadmin
-      ? null
-      : await roleRepository.CreateRole(name, granted).ConfigureAwait(false);
+    if (granted.Contains(Permissions.FullAccess) && !actor.IsSuperadmin)
+    {
+      return (AdminChangeResult.SuperadminRequired, null);
+    }
+
+    return actor.HasAll(granted)
+      ? (AdminChangeResult.Success, await roleRepository.CreateRole(name, granted).ConfigureAwait(false))
+      : (AdminChangeResult.MissingPermissions, null);
   }
 
   /// <summary>
@@ -160,6 +170,12 @@ public class AdminRoleService(IRoleRepository roleRepository)
     if (granted.Contains(Permissions.FullAccess) && !actor.IsSuperadmin)
     {
       return AdminChangeResult.SuperadminRequired;
+    }
+
+    var current = await roleRepository.GetRole(id).ConfigureAwait(false);
+    if (!actor.HasAll(granted.Except(current?.Permissions ?? [])))
+    {
+      return AdminChangeResult.MissingPermissions;
     }
 
     await roleRepository.UpdateRole(id, name, granted).ConfigureAwait(false);
