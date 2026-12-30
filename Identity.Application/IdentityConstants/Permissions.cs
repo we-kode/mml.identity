@@ -252,6 +252,7 @@ public static class Permissions
     public const string Storage = "settings.storage";
     public const string Statistics = "settings.statistics";
     public const string Backup = "settings.backup";
+    public const string Registration = "settings.registration";
   }
 
   /// <summary>

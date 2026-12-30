@@ -179,7 +179,7 @@ public class AdminAccountService(
   /// <param name="oldPassword">The current password or null, if the password is kept.</param>
   /// <param name="newPassword">The new password or null, if the password is kept.</param>
   /// <returns>False, if the password could not be changed or an initial or one-time password was kept.</returns>
-  public async Task<bool> UpdateOwn(long id, string name, string? oldPassword, string? newPassword)
+  public async Task<bool> UpdateOwn(long id, string name, string? oldPassword, string? newPassword, string? sessionId)
   {
     if (!string.IsNullOrEmpty(newPassword) && newPassword == oldPassword && !await identityRepository.IsActive(id).ConfigureAwait(false))
     {
@@ -187,9 +187,18 @@ public class AdminAccountService(
     }
 
     await identityRepository.UpdateUserName(id, name).ConfigureAwait(false);
-    return string.IsNullOrEmpty(oldPassword)
-      || string.IsNullOrEmpty(newPassword)
-      || await identityRepository.UpdateUserPassword(id, oldPassword, newPassword).ConfigureAwait(false);
+    if (string.IsNullOrEmpty(oldPassword) || string.IsNullOrEmpty(newPassword))
+    {
+      return true;
+    }
+
+    if (!await identityRepository.UpdateUserPassword(id, oldPassword, newPassword).ConfigureAwait(false))
+    {
+      return false;
+    }
+
+    await sessions.RevokeTokens(id, sessionId).ConfigureAwait(false);
+    return true;
   }
 
   /// <summary>

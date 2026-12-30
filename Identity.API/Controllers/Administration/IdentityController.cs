@@ -221,7 +221,7 @@ public class IdentityController(
       return BadRequest("INVALID_ID");
     }
 
-    var isUpdated = await accounts.UpdateOwn(id, request.Name, request.OldPassword, request.NewPassword).ConfigureAwait(false);
+    var isUpdated = await accounts.UpdateOwn(id, request.Name, request.OldPassword, request.NewPassword, User.GetAuthorizationId()).ConfigureAwait(false);
     return isUpdated ? Ok() : BadRequest("USER_UPDATE_FAILED");
   }
 

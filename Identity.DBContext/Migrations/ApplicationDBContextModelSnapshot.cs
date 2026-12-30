@@ -177,6 +177,10 @@ namespace Identity.DBContext.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("application_type");
 
+                    b.Property<bool>("Approved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approved");
+
                     b.Property<string>("ClientId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -196,6 +200,14 @@ namespace Identity.DBContext.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("concurrency_token");
+
+                    b.Property<int>("Confirmation")
+                        .HasColumnType("integer")
+                        .HasColumnName("confirmation");
+
+                    b.Property<string>("ConfirmationCode")
+                        .HasColumnType("text")
+                        .HasColumnName("confirmation_code");
 
                     b.Property<string>("ConsentType")
                         .HasMaxLength(50)
@@ -222,6 +234,10 @@ namespace Identity.DBContext.Migrations
                     b.Property<DateTime>("LastTokenRefreshDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_token_refresh_date");
+
+                    b.Property<bool>("NonceRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("nonce_required");
 
                     b.Property<string>("Permissions")
                         .HasColumnType("text")
@@ -254,6 +270,14 @@ namespace Identity.DBContext.Migrations
                     b.Property<string>("Settings")
                         .HasColumnType("text")
                         .HasColumnName("settings");
+
+                    b.Property<bool>("ShowsCode")
+                        .HasColumnType("boolean")
+                        .HasColumnName("shows_code");
+
+                    b.Property<int>("WrongCodes")
+                        .HasColumnType("integer")
+                        .HasColumnName("wrong_codes");
 
                     b.HasKey("Id")
                         .HasName("pk_open_iddict_client_application");
@@ -482,6 +506,23 @@ namespace Identity.DBContext.Migrations
                         .HasName("pk_outbox_message");
 
                     b.ToTable("outbox_message", "public");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.Setting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("value");
+
+                    b.HasKey("Key")
+                        .HasName("pk_setting");
+
+                    b.ToTable("setting", "public");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityPasskeyData", b =>

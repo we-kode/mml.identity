@@ -7,6 +7,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -37,8 +39,8 @@ public class RegistrationTokensTests
     var second = await Cached(Connection);
 
     Assert.NotEqual(first, second);
-    Assert.Null(await Cached(first!));
-    Assert.Equal(Connection, await Cached(second!));
+    Assert.Null(await tokens.Redeem(first!));
+    Assert.Equal(Connection, await tokens.Redeem(second!));
   }
 
   [Fact]
@@ -50,9 +52,35 @@ public class RegistrationTokensTests
 
     await tokens.Remove(Connection);
 
-    Assert.Null(await Cached(token!));
+    Assert.Null(await tokens.Redeem(token!));
     Assert.False(await tokens.Renew(Connection, false));
     Assert.Null(await Cached(Connection));
+  }
+
+  [Fact]
+  public async Task Redeem_OnlyOneRegistrationUsesTheToken()
+  {
+    var tokens = Create(cache);
+    await tokens.Renew(Connection, true);
+    var token = (await Cached(Connection))!;
+
+    var redeemed = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => Task.Run(() => tokens.Redeem(token))));
+
+    Assert.Single(redeemed, Connection);
+    Assert.Null(await tokens.Redeem(Connection));
+  }
+
+  [Fact]
+  public async Task Renew_EveryEntryExpires()
+  {
+    var options = new List<TimeSpan?>();
+    var stored = new Mock<IDistributedCache>();
+    stored.Setup(c => c.SetAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()))
+      .Callback((string _, byte[] _, DistributedCacheEntryOptions o, CancellationToken _) => options.Add(o.AbsoluteExpirationRelativeToNow));
+
+    await Create(stored.Object).Renew(Connection, true);
+
+    Assert.Equal([TimeSpan.FromMinutes(3), TimeSpan.FromMinutes(1)], options);
   }
 
   [Fact]

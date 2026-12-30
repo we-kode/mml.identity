@@ -18,6 +18,12 @@ public class RegistrationTokens(IConfiguration configuration, IDistributedCache 
   private const string REGISTRATION_TOKEN_INTERVAL = "Registration:REGISTRATION_TOKEN_INTERVAL_MIN";
   private const string TOKEN_LENGTH = "Registration:TOKEN_LENGTH";
   private const string APP_KEY = "APP_KEY";
+  private const string TokenKey = "registration-token:";
+
+  // Of several registrations with the same token only one may read it.
+  private static readonly SemaphoreSlim redeeming = new(1);
+
+  private TimeSpan Interval => TimeSpan.FromMinutes(int.Parse(configuration[REGISTRATION_TOKEN_INTERVAL] ?? "1"));
 
   /// <summary>
   /// Sends a token to the connection and renews it until <see cref="Remove"/> is called for the connection.
@@ -26,7 +32,7 @@ public class RegistrationTokens(IConfiguration configuration, IDistributedCache 
   public async Task Run(string connectionId)
   {
     var isNew = await TryRenew(connectionId, true).ConfigureAwait(false) == null;
-    using var timer = new PeriodicTimer(TimeSpan.FromMinutes(int.Parse(configuration[REGISTRATION_TOKEN_INTERVAL] ?? "1")));
+    using var timer = new PeriodicTimer(Interval);
     while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
     {
       if (await TryRenew(connectionId, isNew).ConfigureAwait(false) is not { } renewed)
@@ -62,16 +68,41 @@ public class RegistrationTokens(IConfiguration configuration, IDistributedCache 
 
     if (!string.IsNullOrEmpty(oldToken))
     {
-      await cache.RemoveAsync(oldToken).ConfigureAwait(false);
+      await cache.RemoveAsync(TokenKey + oldToken).ConfigureAwait(false);
     }
 
     var token = new Password(int.Parse(configuration[TOKEN_LENGTH] ?? "12")).IncludeLowercase().IncludeUppercase().IncludeNumeric().IncludeSpecial("-_").Next();
-    await cache.SetStringAsync(connectionId, token).ConfigureAwait(false);
-    await cache.SetStringAsync(token, connectionId).ConfigureAwait(false);
+    // The token expires on its own, if it is not renewed or removed, e.g. after a crash. The connection has to outlive it to be renewed.
+    await cache.SetStringAsync(connectionId, token, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = Interval * 3 }).ConfigureAwait(false);
+    await cache.SetStringAsync(TokenKey + token, connectionId, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = Interval }).ConfigureAwait(false);
     await hubContext.Clients.Group(connectionId)
       .SendAsync("REGISTER_TOKEN_UPDATED", new RegistrationInformation(token, configuration[APP_KEY] ?? string.Empty, configuration.GetServerName()))
       .ConfigureAwait(false);
     return true;
+  }
+
+  /// <summary>
+  /// Uses a token for one registration and removes it.
+  /// </summary>
+  /// <param name="token">The token of the registration.</param>
+  /// <returns>The id of the connection of the admin or null, if the token is not valid.</returns>
+  public async Task<string?> Redeem(string token)
+  {
+    await redeeming.WaitAsync().ConfigureAwait(false);
+    try
+    {
+      var connectionId = await cache.GetStringAsync(TokenKey + token).ConfigureAwait(false);
+      if (!string.IsNullOrEmpty(connectionId))
+      {
+        await cache.RemoveAsync(TokenKey + token).ConfigureAwait(false);
+      }
+
+      return connectionId;
+    }
+    finally
+    {
+      redeeming.Release();
+    }
   }
 
   /// <summary>
@@ -83,7 +114,7 @@ public class RegistrationTokens(IConfiguration configuration, IDistributedCache 
     var token = await cache.GetStringAsync(connectionId).ConfigureAwait(false);
     if (!string.IsNullOrEmpty(token))
     {
-      await cache.RemoveAsync(token).ConfigureAwait(false);
+      await cache.RemoveAsync(TokenKey + token).ConfigureAwait(false);
       await cache.RemoveAsync(connectionId).ConfigureAwait(false);
     }
   }

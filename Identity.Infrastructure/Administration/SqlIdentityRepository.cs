@@ -101,6 +101,8 @@ public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, 
 
     await DeleteSettings(userId).ConfigureAwait(false);
     await userManager.DeleteAsync(user).ConfigureAwait(false);
+    // Reported again, because the event of the roles can be handled while the admin still exists.
+    await ReportPermissionsChanged(userId).ConfigureAwait(false);
     return true;
   }
 
@@ -196,7 +198,7 @@ public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, 
     await context.SaveChangesAsync().ConfigureAwait(false);
   }
 
-  private async Task ReportPermissionsChanged(long userId)
+  public async Task ReportPermissionsChanged(long userId)
   {
     using var context = contextFactory();
     context.OutboxMessages.Add(OutboxMessage.Create(new AdminPermissionsChanged(userId)));

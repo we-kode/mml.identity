@@ -30,6 +30,7 @@ public class ClientController(
   IClientStatisticsRepository statisticsRepository,
   ClientApplicationService service,
   IConfiguration configuration,
+  ConnectionSigner signer,
   PermissionService permissionService) : ControllerBase
 {
   /// <summary>
@@ -148,6 +149,22 @@ public class ClientController(
   }
 
   /// <summary>
+  /// Confirms the code of a waiting client, so it can be approved.
+  /// </summary>
+  /// <param name="id">Id of the client.</param>
+  /// <param name="request">The code or its replacement.</param>
+  /// <response code="400">If the code is wrong.</response>
+  /// <response code="404">If the client does not exist.</response>
+  /// <response code="409">If the code is missing or the client was deleted after too many wrong codes.</response>
+  [HttpPost("{id:Guid}/confirm")]
+  [ProducesResponseType(StatusCodes.Status400BadRequest)]
+  [ProducesResponseType(StatusCodes.Status404NotFound)]
+  [ProducesResponseType(StatusCodes.Status409Conflict)]
+  [RequirePermission(Permissions.Clients.Register)]
+  public async Task<IActionResult> Confirm(Guid id, [FromBody] ConfirmClientRequest request) =>
+    (await service.Confirm(id.ToString(), request.Code, request.WithoutCode).ConfigureAwait(false)).ToActionResult();
+
+  /// <summary>
   /// Returns the statistics of the registered clients for the given range of UTC days.
   /// </summary>
   /// <param name="from">First day of the range.</param>
@@ -169,15 +186,21 @@ public class ClientController(
 
   /// <summary>
   /// Returns server connection settings for a client including the server name clients should connect to, if configured.
+  /// The settings are signed, so registered devices recognize them.
   /// </summary>
+  /// <param name="serverName">The server name the admin uses, which is signed, if none is configured.</param>
   [HttpGet("connection_settings")]
   [RequirePermission(Permissions.Clients.Register)]
-  public IActionResult GetConnectionSettings()
+  public IActionResult GetConnectionSettings([FromQuery] string? serverName = null)
   {
+    var appKey = configuration.GetValue("APP_KEY", string.Empty)!;
+    var configured = configuration.GetServerName();
+    var signed = configured ?? serverName;
     return new JsonResult(new
     {
-      ApiKey = configuration.GetValue("APP_KEY", string.Empty),
-      ServerName = configuration.GetServerName()
+      ApiKey = appKey,
+      ServerName = configured,
+      Signature = string.IsNullOrEmpty(signed) ? null : signer.Sign(signed, appKey)
     });
   }
 }

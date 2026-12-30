@@ -1,3 +1,4 @@
+using Identity.Application.Contracts.Administration;
 using Identity.Application.Models.Administration;
 using OpenIddict.Abstractions;
 using System;
@@ -16,7 +17,8 @@ namespace Identity.Application.Services.Administration;
 public class SessionService(
   IOpenIddictTokenManager tokenManager,
   IOpenIddictAuthorizationManager authorizationManager,
-  IOpenIddictApplicationManager applicationManager)
+  IOpenIddictApplicationManager applicationManager,
+  IIdentityRepository identityRepository)
 {
   /// <summary>
   /// Name of the login parameter and session property with the description of the device and app.
@@ -28,17 +30,40 @@ public class SessionService(
   /// Revokes all tokens and sessions of one user
   /// </summary>
   /// <param name="userId">Id of user</param>
-  public async Task RevokeTokens(long userId)
+  /// <param name="keptSessionId">Id of a session, which is not ended, or null to end all.</param>
+  public async Task RevokeTokens(long userId, string? keptSessionId = null)
   {
     await foreach (var token in tokenManager.FindBySubjectAsync(userId.ToString()).ConfigureAwait(false))
     {
-      await tokenManager.TryRevokeAsync(token).ConfigureAwait(false);
+      if (keptSessionId == null || await tokenManager.GetAuthorizationIdAsync(token).ConfigureAwait(false) != keptSessionId)
+      {
+        await tokenManager.TryRevokeAsync(token).ConfigureAwait(false);
+      }
     }
 
     await foreach (var authorization in authorizationManager.FindBySubjectAsync(userId.ToString()).ConfigureAwait(false))
     {
-      await authorizationManager.TryRevokeAsync(authorization).ConfigureAwait(false);
+      if (keptSessionId == null || await authorizationManager.GetIdAsync(authorization).ConfigureAwait(false) != keptSessionId)
+      {
+        await authorizationManager.TryRevokeAsync(authorization).ConfigureAwait(false);
+      }
     }
+
+    await identityRepository.ReportPermissionsChanged(userId).ConfigureAwait(false);
+  }
+
+  /// <summary>
+  /// Determines if a session of an admin was not ended.
+  /// </summary>
+  /// <param name="userId">Id of the admin.</param>
+  /// <param name="sessionId">Id of the session.</param>
+  /// <returns>True, if the session belongs to the admin and is valid.</returns>
+  public async Task<bool> IsActive(long userId, string sessionId)
+  {
+    var authorization = await authorizationManager.FindByIdAsync(sessionId).ConfigureAwait(false);
+    return authorization != null
+      && await authorizationManager.GetSubjectAsync(authorization).ConfigureAwait(false) == userId.ToString()
+      && await authorizationManager.HasStatusAsync(authorization, Statuses.Valid).ConfigureAwait(false);
   }
 
   /// <summary>
@@ -148,6 +173,7 @@ public class SessionService(
     }
 
     await authorizationManager.TryRevokeAsync(authorization).ConfigureAwait(false);
+    await identityRepository.ReportPermissionsChanged(userId).ConfigureAwait(false);
     return true;
   }
 }

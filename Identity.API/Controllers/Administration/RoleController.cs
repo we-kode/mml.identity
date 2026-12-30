@@ -87,10 +87,10 @@ public class RoleController(
     }
 
     var actor = await permissionService.Get(User).ConfigureAwait(false);
-    var role = await service.CreateRole(actor, request.Name.Trim(), Normalize(request.Permissions)).ConfigureAwait(false);
+    var (result, role) = await service.CreateRole(actor, request.Name.Trim(), Normalize(request.Permissions)).ConfigureAwait(false);
     if (role == null)
     {
-      return AdminChangeResult.SuperadminRequired.ToActionResult();
+      return result.ToActionResult();
     }
 
     return Created($"/role/{role.Id}", role);

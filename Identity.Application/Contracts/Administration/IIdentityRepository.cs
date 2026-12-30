@@ -118,4 +118,10 @@ public interface IIdentityRepository
   /// </summary>
   /// <param name="userId">Id of the admin.</param>
   Task DeleteSettings(long userId);
+
+  /// <summary>
+  /// Tells the other services, that the permissions or the sessions of one admin changed or that the admin was deleted.
+  /// </summary>
+  /// <param name="userId">Id of the admin.</param>
+  Task ReportPermissionsChanged(long userId);
 }
