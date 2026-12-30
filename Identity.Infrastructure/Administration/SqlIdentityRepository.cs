@@ -7,7 +7,6 @@ using Messages.Events;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -83,10 +82,7 @@ public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, 
 
   public async Task<User> GetUser(long id)
   {
-    var result = await userManager.FindByIdAsync(id.ToString()).ConfigureAwait(false);
-    var isAdmin = await userManager.IsInRoleAsync(result!, ADMIN_ROLE).ConfigureAwait(false);
-    var roles = await roleRepository.GetUserRoles(result!.Id).ConfigureAwait(false);
-    return new User(result!.Id, result.UserName ?? string.Empty, isAdmin, result.EmailConfirmed, true, roles);
+    return await ToModel(await userManager.FindByIdAsync(id.ToString()).ConfigureAwait(false)).ConfigureAwait(false);
   }
 
   public async Task<bool> Delete(long userId)
@@ -148,10 +144,7 @@ public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, 
 
   public async Task<User> GetUser(string name)
   {
-    var result = await userManager.FindByNameAsync(name).ConfigureAwait(false);
-    var isAdmin = await userManager.IsInRoleAsync(result!, ADMIN_ROLE).ConfigureAwait(false);
-    var roles = await roleRepository.GetUserRoles(result!.Id).ConfigureAwait(false);
-    return new User(result!.Id, result.UserName ?? string.Empty, isAdmin, result.EmailConfirmed, true, roles);
+    return await ToModel(await userManager.FindByNameAsync(name).ConfigureAwait(false)).ConfigureAwait(false);
   }
 
   public async Task ResetPassword(long id, string changedPassword)
@@ -199,5 +192,12 @@ public class SqlIdentityRepository(UserManager<IdentityUser<long>> userManager, 
     using var context = contextFactory();
     context.AdminSettings.RemoveRange(context.AdminSettings.Where(s => s.UserId == userId));
     await context.SaveChangesAsync().ConfigureAwait(false);
+  }
+
+  private async Task<User> ToModel(IdentityUser<long>? user)
+  {
+    var isAdmin = await userManager.IsInRoleAsync(user!, ADMIN_ROLE).ConfigureAwait(false);
+    var roles = await roleRepository.GetUserRoles(user!.Id).ConfigureAwait(false);
+    return new User(user.Id, user.UserName ?? string.Empty, isAdmin, user.EmailConfirmed, true, roles);
   }
 }

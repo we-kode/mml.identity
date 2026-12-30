@@ -16,8 +16,6 @@ using System.Text.Json;
 using System.Threading.Tasks;
 
 using static OpenIddict.Abstractions.OpenIddictConstants;
-using ClientStatisticsLimits = Identity.Application.IdentityConstants.ClientStatisticsLimits;
-using ConsentLimits = Identity.Application.IdentityConstants.ConsentLimits;
 
 namespace Identity.Infrastructure.Devices;
 
@@ -26,8 +24,6 @@ public class SqlClientRepository(
   OnlineClients onlineClients
   ) : IClientRepository
 {
-  private static readonly string[] IosDevices = ["iPhone", "iPad", "iPod"];
-
   public Clients ListClients(TagFilter tagFilter, string? filter, int skip, int take)
   {
     using var context = contextFactory();
@@ -247,129 +243,6 @@ public class SqlClientRepository(
     context.SaveChanges();
   }
 
-  public ClientData? GetClientData(string clientId)
-  {
-    using var context = contextFactory();
-    var client = context.Applications
-      .Include(app => app.Groups)
-      .FirstOrDefault(app => !string.IsNullOrEmpty(app.ClientId) && app.ClientId == clientId);
-    if (client == null)
-    {
-      return null;
-    }
-
-    return new ClientData(
-      client.ClientId!,
-      client.DisplayName ?? "",
-      client.DeviceIdentifier,
-      client.RegistrationDate,
-      client.LastTokenRefreshDate,
-      [.. client.Groups.Select(g => g.Name).Order()],
-      [.. context.ClientConsents
-        .Where(c => c.ApplicationId == client.Id)
-        .OrderByDescending(c => c.Id)
-        .Select(c => new ClientConsentData(c.Version, c.OnlineStatus, c.FavoriteBackup, c.SettingsBackup, c.Statistics, c.AnsweredAt, c.RecordedAt))]);
-  }
-
-  public async Task<bool> SaveConsent(string clientId, ClientConsentData consent)
-  {
-    using var context = contextFactory();
-    var applicationId = await context.Applications
-      .Where(app => app.ClientId == clientId)
-      .Select(app => app.Id)
-      .FirstOrDefaultAsync()
-      .ConfigureAwait(false);
-    if (applicationId == null)
-    {
-      return false;
-    }
-
-    var stored = await context.ClientConsents
-      .Where(c => c.ApplicationId == applicationId)
-      .OrderByDescending(c => c.Id)
-      .ToListAsync()
-      .ConfigureAwait(false);
-    var latest = stored.FirstOrDefault();
-    if (latest != null
-      && latest.Version == consent.Version
-      && latest.OnlineStatus == consent.OnlineStatus
-      && latest.FavoriteBackup == consent.FavoriteBackup
-      && latest.SettingsBackup == consent.SettingsBackup
-      && latest.Statistics == consent.Statistics)
-    {
-      return true;
-    }
-
-    context.ClientConsents.RemoveRange(stored.Skip(ConsentLimits.MaxEntries - 1));
-    context.ClientConsents.Add(new ClientConsent
-    {
-      ApplicationId = applicationId,
-      Version = consent.Version,
-      OnlineStatus = consent.OnlineStatus,
-      FavoriteBackup = consent.FavoriteBackup,
-      SettingsBackup = consent.SettingsBackup,
-      Statistics = consent.Statistics,
-      AnsweredAt = consent.AnsweredAt,
-      RecordedAt = consent.RecordedAt,
-    });
-    await context.SaveChangesAsync().ConfigureAwait(false);
-    return true;
-  }
-
-  public ClientStatistics GetStatistics(DateOnly from, DateOnly to, DateTime now)
-  {
-    using var context = contextFactory();
-    var devices = context.Applications
-      .Where(app => !string.IsNullOrEmpty(app.Permissions))
-      .Where(app => !string.IsNullOrWhiteSpace(app.DeviceIdentifier));
-    var total = devices.Count();
-    var activeSince = now.AddDays(-ClientStatisticsLimits.ActiveDays);
-    var active = devices.Count(app => app.LastTokenRefreshDate >= activeSince);
-    // iOS reports the model as e.g. "iPhone14,2", Android as the model name.
-    var ios = devices
-      .Select(app => app.DeviceIdentifier)
-      .AsEnumerable()
-      .Count(device => IosDevices.Any(prefix => device.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
-    var sharing = devices.Count(app => context.ClientConsents
-      .Where(c => c.ApplicationId == app.Id)
-      .OrderByDescending(c => c.Id)
-      .Select(c => (bool?)c.Statistics)
-      .FirstOrDefault() != false);
-    var countedSince = new[] { ClientActivityKind.DeletedByAdmin, ClientActivityKind.DeletedByClient, ClientActivityKind.Active }
-      .Select(kind => context.ClientActivities.Where(a => a.Kind == (int)kind).Min(a => (DateOnly?)a.Day))
-      .Min();
-    var counts = context.ClientActivities
-      .Where(a => a.Day >= from)
-      .GroupBy(a => new { a.Day, a.Kind })
-      .Select(g => new { g.Key.Day, g.Key.Kind, Count = g.Count() })
-      .ToList();
-
-    int Count(DateOnly day, ClientActivityKind kind) => counts.FirstOrDefault(c => c.Day == day && c.Kind == (int)kind)?.Count ?? 0;
-    int Change(DateOnly day) => Count(day, ClientActivityKind.Registered) - Count(day, ClientActivityKind.DeletedByAdmin) - Count(day, ClientActivityKind.DeletedByClient);
-
-    var endTotal = total - counts.Where(c => c.Day > to).Sum(c => c.Kind switch
-    {
-      (int)ClientActivityKind.Registered => c.Count,
-      (int)ClientActivityKind.DeletedByAdmin or (int)ClientActivityKind.DeletedByClient => -c.Count,
-      _ => 0,
-    });
-    var days = new List<ClientStatisticsDay>();
-    for (var day = to; day >= from; day = day.AddDays(-1))
-    {
-      days.Add(new ClientStatisticsDay(
-        day,
-        endTotal,
-        Count(day, ClientActivityKind.Registered),
-        Count(day, ClientActivityKind.DeletedByAdmin),
-        Count(day, ClientActivityKind.DeletedByClient),
-        Count(day, ClientActivityKind.Active)));
-      endTotal -= Change(day);
-    }
-
-    days.Reverse();
-    return new ClientStatistics(total, active, ClientStatisticsLimits.ActiveDays, countedSince, days, ios, total - ios, sharing);
-  }
-
   private static bool IsDevice(OpenIddictClientApplication client) => !string.IsNullOrWhiteSpace(client.DeviceIdentifier);
 
   private static void AddActivity(ApplicationDBContext context, ClientActivityKind kind, DateTime time)
@@ -398,17 +271,6 @@ public class SqlClientRepository(
       !string.IsNullOrEmpty(app.ClientId) && app.ClientId == clientId
     );
     return client != null && PasswordHasher.VerifyHashedPassword(client.ClientSecret, clientSecret);
-  }
-
-  public IList<string> GetApiClients()
-  {
-    using var context = contextFactory();
-    var clients = context.Applications
-      .Where(app => app.ClientType == ClientTypes.Confidential && string.IsNullOrWhiteSpace(app.DeviceIdentifier))
-      .Select(app => app.ClientId)
-      .ToList();
-
-    return clients!;
   }
 
   public void Assign(List<string> clients, List<Guid> initGroups, List<Guid> groups)

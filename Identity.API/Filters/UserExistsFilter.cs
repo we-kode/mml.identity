@@ -1,24 +1,23 @@
-﻿using Identity.Application.Contracts.Administration;
+using Identity.Application.Contracts.Administration;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using System.Threading.Tasks;
 
 namespace Identity.Filters;
 
-public class UserExistsFilter : ActionFilterAttribute
+/// <summary>
+/// Answers with 404, if no admin with the <c>id</c> of the request exists.
+/// </summary>
+public class UserExistsFilter(IIdentityRepository identityRepository) : ActionFilterAttribute
 {
-  private readonly IIdentityRepository _identityRepository;
-  public UserExistsFilter(IIdentityRepository identityRepository)
+  public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
   {
-    _identityRepository = identityRepository;
-  }
-
-  public override void OnActionExecuting(ActionExecutingContext context)
-  {
-    var id = (long?)context.ActionArguments["id"];
-    if (id == null || !_identityRepository.UserExists(id.Value).GetAwaiter().GetResult())
+    if (context.ActionArguments["id"] is not long id || !await identityRepository.UserExists(id).ConfigureAwait(false))
     {
       context.Result = new NotFoundResult();
+      return;
     }
-    base.OnActionExecuting(context);
+
+    await next().ConfigureAwait(false);
   }
 }

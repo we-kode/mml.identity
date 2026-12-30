@@ -4,7 +4,7 @@ using System.Reflection;
 
 namespace Identity.DBContext;
 
-public class ApplicatioDBContextFactory : IDesignTimeDbContextFactory<ApplicationDBContext>
+public class ApplicationDBContextFactory : IDesignTimeDbContextFactory<ApplicationDBContext>
 {
   private const string _DesignTimeConnectionString = "DBServer";
 

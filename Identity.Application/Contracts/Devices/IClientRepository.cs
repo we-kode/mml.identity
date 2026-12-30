@@ -7,6 +7,9 @@ using System.Threading.Tasks;
 
 namespace Identity.Application.Contracts.Devices;
 
+/// <summary>
+/// Stores the registered clients and the admin apps.
+/// </summary>
 public interface IClientRepository
 {
   /// <summary>
@@ -39,12 +42,6 @@ public interface IClientRepository
   /// <param name="clientSecret">The secret of the client.</param>
   /// <returns>True, if client is allowed to introspect access tokens.</returns>
   bool IsApiClient(string clientId, string clientSecret);
-
-  /// <summary>
-  /// Returns List of api clients.
-  /// </summary>
-  /// <returns>List of client ids.</returns>
-  IList<string> GetApiClients();
 
   /// <summary>
   /// Creates a new Client
@@ -109,35 +106,11 @@ public interface IClientRepository
   /// <param name="initGroups">The ids of the init selected groups.</param>
   /// <param name="groups">Ids of groups.</param>
   void Assign(List<string> clients, List<Guid> initGroups, List<Guid> groups);
-  
+
   /// <summary>
   /// Loads assinged groups of given clients.
   /// </summary>
   /// <param name="clients">Clients groups should be laoded.</param>
   /// <returns>Ids of assigned groups.</returns>
   Groups GetAssignedGroups(List<string> clients);
-
-  /// <summary>
-  /// Loads the personal data stored about the client.
-  /// </summary>
-  /// <param name="clientId">Id of the client.</param>
-  /// <returns>The data or null, if the client does not exist.</returns>
-  ClientData? GetClientData(string clientId);
-
-  /// <summary>
-  /// Stores the answer of the client to the privacy consent, unless it equals the latest stored one. Only the latest
-  /// <see cref="ConsentLimits.MaxEntries"/> answers are kept.
-  /// </summary>
-  /// <param name="clientId">Id of the client.</param>
-  /// <param name="consent">The answer of the client.</param>
-  /// <returns>False, if the client does not exist.</returns>
-  Task<bool> SaveConsent(string clientId, ClientConsentData consent);
-
-  /// <summary>
-  /// Loads the statistics of the registered clients.
-  /// </summary>
-  /// <param name="from">First UTC day of the range.</param>
-  /// <param name="to">Last UTC day of the range.</param>
-  /// <param name="now">The current time.</param>
-  ClientStatistics GetStatistics(DateOnly from, DateOnly to, DateTime now);
 }

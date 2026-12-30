@@ -186,7 +186,7 @@ public class SqlClientRepositoryTests
       context.SaveChanges();
     }
 
-    var statistics = repository.GetStatistics(new DateOnly(2026, 12, 8), new DateOnly(2026, 12, 9), now);
+    var statistics = new SqlClientStatisticsRepository(() => new ApplicationDBContext(options)).GetStatistics(new DateOnly(2026, 12, 8), new DateOnly(2026, 12, 9), now);
 
     Assert.Equal(2, statistics.Total);
     Assert.Equal(1, statistics.Active);
@@ -200,7 +200,9 @@ public class SqlClientRepositoryTests
   [Fact]
   public async Task SaveConsent_KeepsOnlyTheLatestAnswers()
   {
-    var repository = CreateDeviceRepository(CreateOptions());
+    var options = CreateOptions();
+    CreateDeviceRepository(options);
+    var repository = CreateDataRepository(options);
     var now = DateTime.UtcNow;
     for (var i = 0; i < ConsentLimits.MaxEntries + 5; i++)
     {
@@ -221,13 +223,14 @@ public class SqlClientRepositoryTests
     await repository.CreateClient("withdrawn", "secret", "key", "b", "b");
     var now = DateTime.UtcNow;
     var consent = new ClientConsentData(1, true, true, true, true, now, now);
-    await repository.SaveConsent("agreed", consent with { Statistics = false });
-    await repository.SaveConsent("agreed", consent);
-    await repository.SaveConsent("withdrawn", consent);
-    await repository.SaveConsent("withdrawn", consent with { Statistics = false });
+    var data = CreateDataRepository(options);
+    await data.SaveConsent("agreed", consent with { Statistics = false });
+    await data.SaveConsent("agreed", consent);
+    await data.SaveConsent("withdrawn", consent);
+    await data.SaveConsent("withdrawn", consent with { Statistics = false });
 
     var today = DateOnly.FromDateTime(now);
-    var statistics = repository.GetStatistics(today, today, now);
+    var statistics = new SqlClientStatisticsRepository(() => new ApplicationDBContext(options)).GetStatistics(today, today, now);
 
     Assert.Equal((3, 2), (statistics.Total, statistics.SharingStatistics));
   }
@@ -235,7 +238,9 @@ public class SqlClientRepositoryTests
   [Fact]
   public void GetClientData_ReturnsOwnDataOrNull()
   {
-    var repository = CreateDeviceRepository(CreateOptions());
+    var options = CreateOptions();
+    CreateDeviceRepository(options);
+    var repository = CreateDataRepository(options);
 
     var data = repository.GetClientData("phone");
 
@@ -249,15 +254,16 @@ public class SqlClientRepositoryTests
   {
     var options = CreateOptions();
     var repository = CreateDeviceRepository(options);
+    var data = CreateDataRepository(options);
     var now = DateTime.UtcNow;
     var agreed = new ClientConsentData(1, true, true, true, true, now, now);
     var changed = agreed with { Statistics = false, AnsweredAt = now.AddMinutes(1) };
 
-    Assert.True(await repository.SaveConsent("phone", agreed));
-    Assert.True(await repository.SaveConsent("phone", agreed with { AnsweredAt = now.AddSeconds(5) }));
-    Assert.True(await repository.SaveConsent("phone", changed));
-    Assert.False(await repository.SaveConsent("unknown", agreed));
-    Assert.Equal([changed, agreed], repository.GetClientData("phone")!.Consents);
+    Assert.True(await data.SaveConsent("phone", agreed));
+    Assert.True(await data.SaveConsent("phone", agreed with { AnsweredAt = now.AddSeconds(5) }));
+    Assert.True(await data.SaveConsent("phone", changed));
+    Assert.False(await data.SaveConsent("unknown", agreed));
+    Assert.Equal([changed, agreed], data.GetClientData("phone")!.Consents);
 
     await repository.DeleteClient("phone");
 
@@ -339,6 +345,8 @@ public class SqlClientRepositoryTests
 
   private static DbContextOptions<ApplicationDBContext> CreateOptions() =>
     new DbContextOptionsBuilder<ApplicationDBContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+
+  private static SqlClientDataRepository CreateDataRepository(DbContextOptions<ApplicationDBContext> options) => new(() => new ApplicationDBContext(options));
 
   private static SqlClientRepository CreateRepository(string storedHash, DbContextOptions<ApplicationDBContext>? options = null)
   {

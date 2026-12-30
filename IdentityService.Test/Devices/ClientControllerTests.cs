@@ -79,14 +79,15 @@ public class ClientControllerTests
 
     using var scope = application.Services.CreateScope();
     var repository = scope.ServiceProvider.GetRequiredService<IClientRepository>();
+    var data = scope.ServiceProvider.GetRequiredService<IClientDataRepository>();
     using var device = await CreateDevice(application, repository, "consentClient");
 
     var incomplete = new StringContent("{\"version\": 1, \"onlineStatus\": true}", Encoding.UTF8, "application/json");
     Assert.Equal(HttpStatusCode.BadRequest, (await device.PostAsync(url, incomplete, TestContext.Current.CancellationToken)).StatusCode);
-    Assert.Empty(repository.GetClientData("consentClient")!.Consents);
+    Assert.Empty(data.GetClientData("consentClient")!.Consents);
 
     Assert.Equal(HttpStatusCode.NoContent, (await device.PostAsync(url, Answer("2999-01-01T00:00:00Z"), TestContext.Current.CancellationToken)).StatusCode);
-    var stored = Assert.Single(repository.GetClientData("consentClient")!.Consents);
+    var stored = Assert.Single(data.GetClientData("consentClient")!.Consents);
     Assert.Equal((1, true, false, true, false), (stored.Version, stored.OnlineStatus, stored.FavoriteBackup, stored.SettingsBackup, stored.Statistics));
     Assert.Equal(stored.RecordedAt, stored.AnsweredAt);
   }
