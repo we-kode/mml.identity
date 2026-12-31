@@ -1,6 +1,7 @@
 ﻿using Identity.Application.Contracts.Administration;
 using Identity.Application.Contracts.Devices;
 using System;
+using System.IO;
 using System.Threading.Tasks;
 
 namespace Identity.CLI;
@@ -48,11 +49,39 @@ public class AdminUser(IIdentityRepository identiytRepository, IClientRepository
       return false;
     }
 
-    var user = await identiytRepository.CreateNewUser(userName, password).ConfigureAwait(false);
-    await identiytRepository.UpdateUserPassword(user.Id, password, password).ConfigureAwait(false);
-    await roleRepository.EnsureSuperadmin().ConfigureAwait(false);
-    await roleRepository.SetUserRoles(user.Id, [await roleRepository.GetSuperadminRoleId().ConfigureAwait(false)]).ConfigureAwait(false);
-    Console.WriteLine($"User {userName} created.");
+    await SaveUser(userName, password).ConfigureAwait(false);
+    return true;
+  }
+
+  /// <summary>
+  /// Creates one admin user with the superadmin role without prompts
+  /// </summary>
+  /// <param name="input">Contains the username in the first and the password in the second line</param>
+  /// <returns>True, if user created successfully</returns>
+  public async Task<bool> CreateUser(TextReader input)
+  {
+    var userName = await input.ReadLineAsync().ConfigureAwait(false);
+    var password = await input.ReadLineAsync().ConfigureAwait(false);
+
+    if (string.IsNullOrWhiteSpace(userName))
+    {
+      WriteError("Username can not be empty.");
+      return false;
+    }
+
+    if (password is null || password.Length < 12)
+    {
+      WriteError("Password must contain at least 12 characters.");
+      return false;
+    }
+
+    if (await identiytRepository.UserExists(userName).ConfigureAwait(false))
+    {
+      WriteError("User already exists.");
+      return false;
+    }
+
+    await SaveUser(userName, password).ConfigureAwait(false);
     return true;
   }
 
@@ -70,6 +99,15 @@ public class AdminUser(IIdentityRepository identiytRepository, IClientRepository
     var clientId = await clientRepository.CreateAdminApp().ConfigureAwait(false);
     Console.WriteLine("Admin app created. Please copy id into the client application.");
     Console.WriteLine(clientId);
+  }
+
+  private async Task SaveUser(string userName, string password)
+  {
+    var user = await identiytRepository.CreateNewUser(userName, password).ConfigureAwait(false);
+    await identiytRepository.UpdateUserPassword(user.Id, password, password).ConfigureAwait(false);
+    await roleRepository.EnsureSuperadmin().ConfigureAwait(false);
+    await roleRepository.SetUserRoles(user.Id, [await roleRepository.GetSuperadminRoleId().ConfigureAwait(false)]).ConfigureAwait(false);
+    Console.WriteLine($"User {userName} created.");
   }
 
   private static string ReadPassword()

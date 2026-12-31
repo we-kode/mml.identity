@@ -38,6 +38,15 @@ public class ConsoleHostedService(IHostApplicationLifetime appLifetime, IIdentit
             var adminClient = new AdminClient(clientRepository);
             switch (args[1])
             {
+              case "-cs":
+                var user = new AdminUser(identityRepository, clientRepository, roleRepository);
+                if (!await user.CreateUser(Console.In).ConfigureAwait(false))
+                {
+                  Environment.ExitCode = 1;
+                  return;
+                }
+                await user.CreateAdminApp().ConfigureAwait(false);
+                return;
               case "-ac":
                 await adminClient.CreateAdminAppClient().ConfigureAwait(false);
                 return;
@@ -65,6 +74,7 @@ public class ConsoleHostedService(IHostApplicationLifetime appLifetime, IIdentit
           catch (Exception ex)
           {
             Console.WriteLine($"Unhandled exception! {ex}");
+            Environment.ExitCode = 1;
           }
           finally
           {
