@@ -18,7 +18,7 @@ namespace Identity.DBContext.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("public")
-                .HasAnnotation("ProductVersion", "10.0.3")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -40,6 +40,107 @@ namespace Identity.DBContext.Migrations
                         .HasDatabaseName("ix_group_open_iddict_client_application_groups_id");
 
                     b.ToTable("group_open_iddict_client_application", "public");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.AdminSetting", b =>
+                {
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_admin_setting");
+
+                    b.ToTable("admin_setting", "public");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.ClientActivity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer")
+                        .HasColumnName("kind");
+
+                    b.HasKey("Id")
+                        .HasName("pk_client_activity");
+
+                    b.HasIndex("Day")
+                        .HasDatabaseName("ix_client_activity_day");
+
+                    b.HasIndex("Kind", "Day")
+                        .HasDatabaseName("ix_client_activity_kind_day");
+
+                    b.ToTable("client_activity", "public");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.ClientConsent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answered_at");
+
+                    b.Property<string>("ApplicationId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("application_id");
+
+                    b.Property<bool>("FavoriteBackup")
+                        .HasColumnType("boolean")
+                        .HasColumnName("favorite_backup");
+
+                    b.Property<bool>("OnlineStatus")
+                        .HasColumnType("boolean")
+                        .HasColumnName("online_status");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<bool>("SettingsBackup")
+                        .HasColumnType("boolean")
+                        .HasColumnName("settings_backup");
+
+                    b.Property<bool>("Statistics")
+                        .HasColumnType("boolean")
+                        .HasColumnName("statistics");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_client_consent");
+
+                    b.HasIndex("ApplicationId")
+                        .HasDatabaseName("ix_client_consent_application_id");
+
+                    b.ToTable("client_consent", "public");
                 });
 
             modelBuilder.Entity("Identity.DBContext.Models.Group", b =>
@@ -76,6 +177,10 @@ namespace Identity.DBContext.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("application_type");
 
+                    b.Property<bool>("Approved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approved");
+
                     b.Property<string>("ClientId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -95,6 +200,14 @@ namespace Identity.DBContext.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("concurrency_token");
+
+                    b.Property<int>("Confirmation")
+                        .HasColumnType("integer")
+                        .HasColumnName("confirmation");
+
+                    b.Property<string>("ConfirmationCode")
+                        .HasColumnType("text")
+                        .HasColumnName("confirmation_code");
 
                     b.Property<string>("ConsentType")
                         .HasMaxLength(50)
@@ -121,6 +234,10 @@ namespace Identity.DBContext.Migrations
                     b.Property<DateTime>("LastTokenRefreshDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_token_refresh_date");
+
+                    b.Property<bool>("NonceRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("nonce_required");
 
                     b.Property<string>("Permissions")
                         .HasColumnType("text")
@@ -153,6 +270,14 @@ namespace Identity.DBContext.Migrations
                     b.Property<string>("Settings")
                         .HasColumnType("text")
                         .HasColumnName("settings");
+
+                    b.Property<bool>("ShowsCode")
+                        .HasColumnType("boolean")
+                        .HasColumnName("shows_code");
+
+                    b.Property<int>("WrongCodes")
+                        .HasColumnType("integer")
+                        .HasColumnName("wrong_codes");
 
                     b.HasKey("Id")
                         .HasName("pk_open_iddict_client_application");
@@ -344,6 +469,60 @@ namespace Identity.DBContext.Migrations
                         .HasDatabaseName("ix_open_iddict_client_token_application_id_status_subject_type");
 
                     b.ToTable("open_iddict_client_token", "public");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.OutboxMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id")
+                        .HasName("pk_outbox_message");
+
+                    b.ToTable("outbox_message", "public");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.Setting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("value");
+
+                    b.HasKey("Key")
+                        .HasName("pk_setting");
+
+                    b.ToTable("setting", "public");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityPasskeyData", b =>
@@ -656,6 +835,30 @@ namespace Identity.DBContext.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_group_open_iddict_client_application_groups_groups_id");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.AdminSetting", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser<long>", "User")
+                        .WithOne()
+                        .HasForeignKey("Identity.DBContext.Models.AdminSetting", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_admin_setting_asp_net_users_user_id");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Identity.DBContext.Models.ClientConsent", b =>
+                {
+                    b.HasOne("Identity.DBContext.Models.OpenIddictClientApplication", "Application")
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_client_consent_open_iddict_applications_application_id");
+
+                    b.Navigation("Application");
                 });
 
             modelBuilder.Entity("Identity.DBContext.Models.OpenIddictClientAuthorization", b =>

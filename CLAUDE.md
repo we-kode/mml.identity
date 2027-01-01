@@ -13,6 +13,19 @@
 - `Identity.CLI` provides administrative commands such as creating and managing admin users/clients.
 - `IdentityService.Test` contains service tests.
 
+Controllers, contracts, models, types, constants, repositories, services, and tests are grouped by module below their layer, e.g. `Identity.Application/Services/Devices`, and the namespace follows the folder:
+
+| Module | Content |
+| --- | --- |
+| `Administration` | Admins, roles, permissions, sessions, personal settings |
+| `Authentication` | Login, tokens, logout |
+| `ClientGroups` | Groups of clients |
+| `Devices` | Registered clients, registration, online status, consent, statistics |
+
+Controllers only contain routing, permissions, the validation of the request, and the status codes. Everything else belongs to a service, which reports the outcome as `AdminChangeResult`. `ClientController` contains the endpoints for admins, `OwnClientController` those which clients use for themselves; both share the route `identity/client`.
+
+`Program.cs` only lists what is registered. The details are in `Identity.API/Extensions`. Code used by several modules stays directly in the folder of its layer. `Identity.DBContext/Models` stays flat, because the EF snapshot contains the full class names.
+
 Keep dependencies flowing toward application contracts. Database migrations belong in `Identity.DBContext`; do not modify an existing migration to change an already-deployed schema.
 
 ## Local commands

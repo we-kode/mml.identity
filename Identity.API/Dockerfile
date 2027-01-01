@@ -17,6 +17,8 @@ RUN echo 'alias create="dotnet /app/cli/Identity.CLI.dll"' >> ~/.bashrc && \
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG DOT_NET_BUILD_CONFIG=Release
 WORKDIR /src
+COPY ["nuget.config", "."]
+COPY ["nuget/", "nuget/"]
 COPY ["Identity.API/Identity.csproj", "Identity.API/"]
 COPY ["Identity.DBContext/Identity.DBContext.csproj", "Identity.DBContext/"]
 COPY ["Identity.Application/Identity.Application.csproj", "Identity.Application/"]
